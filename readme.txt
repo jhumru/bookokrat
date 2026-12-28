@@ -349,13 +349,21 @@ PDF annotations require a graphics-capable terminal.
 
       Placeholders: {file}, {line}, {column}
 
+      On Windows, commands run through Windows PowerShell. Neovim over a
+      named pipe:
+
+        synctex_editor: 'nvim --server \\.\pipe\nvim.pipe --remote-send "<C-\><C-n>:e {file}<CR>:{line}<CR>"'
+
+      (start Neovim with: nvim --listen \\.\pipe\nvim.pipe)
+
     Forward search (source → PDF):
       From your editor, run:
 
         bookokrat --synctex-forward LINE:COLUMN:FILE path/to/document.pdf
 
-      This sends a command over a Unix socket to the running instance,
-      which scrolls the PDF to the matching position.
+      This sends a command over a Unix socket (a named pipe on Windows, so
+      it works for readers running in different sessions) to the running
+      instance, which scrolls the PDF to the matching position.
 
       VimTeX setup (add to your init.vim / init.lua):
 
@@ -482,6 +490,12 @@ PDF annotations require a graphics-capable terminal.
     {} is replaced with the selected text. lookup_display can be "popup"
     (capture output) or "fire_and_forget" (launch and forget).
 
+    On Windows the command is executed by Windows PowerShell, e.g.:
+      lookup_command: "Start-Process 'https://www.merriam-webster.com/dictionary/{}'"
+      lookup_command: "dict '{}'"
+    Single-quoted PowerShell strings are literal; write '' for an apostrophe.
+    If you omit {} the selected text is appended as a literal argument.
+
   [ZEN MODE]
     Toggle zen mode for distraction-free reading:
       • Hides the sidebar (library/TOC panel)
@@ -516,13 +530,19 @@ PDF annotations require a graphics-capable terminal.
 Bookokrat runs on:
   • macOS (tested on 10.15+)
   • Linux (tested on Ubuntu, Debian, Arch)
-  • Windows (tested on Windows 10/11)
+  • Windows (tested on Windows 11 with Windows Terminal 1.22+ and WezTerm)
 
 Terminal requirements:
   • True color support recommended
   • UTF-8 encoding
   • Mouse event support (most modern terminals)
   • Graphics protocol required for PDF viewing (Kitty/Ghostty/WezTerm/iTerm2)
+  • On Windows: Windows Terminal 1.22+ (Sixel) and recent WezTerm nightly
+    builds (2025-02-08 or newer, iTerm2 protocol) can display images. Older
+    WezTerm builds (e.g. stable 20240203) bundle an older ConPTY that drops
+    inline images: EPUB illustrations fall back to half-block mosaics and
+    PDF/DJVU viewing is disabled with a notice. PowerShell is used for
+    lookup/SyncTeX editor commands; SyncTeX forward search uses named pipes.
 
 ===============================================================================
 

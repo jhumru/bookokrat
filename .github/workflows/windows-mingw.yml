@@ -71,6 +71,18 @@ jobs:
         shell: msys2 {0}
         run: cargo test --locked
 
+      # Fixture/tool scripts under tools/ must run on Windows Python too
+      # (CI-only: they rewrite testdata in the throwaway checkout).
+      - name: Smoke test tools/ scripts
+        shell: pwsh
+        run: |
+          python -m pip install --quiet reportlab
+          python tools/create_mouse_test_pdfs.py
+          python tools/create_toc_test_pdf.py
+          python tools/demo_mathml.py > $null
+          python tools/extract_toc_raw.py tests/testdata/digital_frontier.epub > $null
+          Write-Output "tools/ scripts ran successfully on Windows"
+
       - name: Build
         shell: msys2 {0}
         run: cargo build --locked --release

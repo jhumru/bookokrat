@@ -93,9 +93,11 @@ bash tools/package_windows.sh target/release/bookokrat.exe bookokrat-windows.zip
 
 > **Windows notes:**
 > - PDF/DJVU and EPUB images need a terminal with graphics support. **Windows Terminal 1.22+**
->   (Sixel) is the tested default; recent **WezTerm** builds also work (older WezTerm stable
->   builds on Windows cannot display inline images because of their bundled ConPTY). Legacy
->   `conhost`/`cmd.exe` runs EPUB text only.
+>   (Sixel) is the tested default; recent **WezTerm** builds (nightly/stable newer than
+>   2025-02-08, iTerm2 protocol) also work. Older WezTerm builds (e.g. stable 20240203)
+>   bundle a ConPTY that drops inline images, so bookokrat degrades to half-block EPUB
+>   illustrations and disables PDF/DJVU viewing with a notice. Legacy `conhost`/`cmd.exe`
+>   runs EPUB text only.
 > - `lookup_command` and `synctex_editor` run through Windows PowerShell
 >   (`powershell.exe -NoProfile -NonInteractive`). Quote the `{}` placeholder inside the template,
 >   e.g. `lookup_command: "dict '{}'"` or

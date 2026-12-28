@@ -279,9 +279,11 @@ impl SettingsPopup {
         }
 
         let mut synctex_editor_input = crate::vendored::tui_textarea::TextArea::default();
-        synctex_editor_input.set_placeholder_text(
-            "nvim --server /tmp/nvim.sock --remote-send '<C-\\><C-n>:e {file}<CR>:{line}<CR>'",
-        );
+        synctex_editor_input.set_placeholder_text(if cfg!(windows) {
+            r#"nvim --server \\.\pipe\nvim.pipe --remote-send "<C-\><C-n>:e {file}<CR>:{line}<CR>""#
+        } else {
+            "nvim --server /tmp/nvim.sock --remote-send '<C-\\><C-n>:e {file}<CR>:{line}<CR>'"
+        });
         synctex_editor_input.set_cursor_line_style(Style::default());
         if let Some(cmd) = snapshot.synctex_editor.as_ref() {
             synctex_editor_input.insert_str(cmd);
@@ -1644,7 +1646,11 @@ impl SettingsPopup {
             )),
             Line::from(Span::styled("", hint_style)),
             Line::from(Span::styled(
-                "  e.g: open \"https://www.merriam-webster.com/dictionary/{}\"",
+                if cfg!(windows) {
+                    "  e.g: Start-Process \"https://www.merriam-webster.com/dictionary/{}\""
+                } else {
+                    "  e.g: open \"https://www.merriam-webster.com/dictionary/{}\""
+                },
                 hint_style,
             )),
         ];
@@ -1721,7 +1727,11 @@ impl SettingsPopup {
             )),
             Line::from(Span::styled("", hint_style)),
             Line::from(Span::styled(
-                "  Neovim: start with nvim --listen /tmp/nvim.sock",
+                if cfg!(windows) {
+                    r"  Neovim: start with nvim --listen \\.\pipe\nvim.pipe"
+                } else {
+                    "  Neovim: start with nvim --listen /tmp/nvim.sock"
+                },
                 hint_style,
             )),
             Line::from(Span::styled(
@@ -1729,7 +1739,11 @@ impl SettingsPopup {
                 hint_style,
             )),
             Line::from(Span::styled(
-                "    nvim --server /tmp/nvim.sock --remote-send '<C-\\><C-n>:e {file}<CR>:{line}<CR>'",
+                if cfg!(windows) {
+                    r#"    nvim --server \\.\pipe\nvim.pipe --remote-send "<C-\><C-n>:e {file}<CR>:{line}<CR>""#
+                } else {
+                    "    nvim --server /tmp/nvim.sock --remote-send '<C-\\><C-n>:e {file}<CR>:{line}<CR>'"
+                },
                 hint_style,
             )),
             Line::from(Span::styled(
@@ -1752,7 +1766,11 @@ impl SettingsPopup {
             buf,
             chunks[13],
             "Test",
-            "open /tmp/synctex_test.txt:1",
+            if cfg!(windows) {
+                "nvim +1 %TEMP%\\bookokrat_synctex_test.txt"
+            } else {
+                "open /tmp/synctex_test.txt:1"
+            },
             self.integrations_focus == IntegrationsFocus::TestSynctex,
             palette,
         );

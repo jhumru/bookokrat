@@ -883,6 +883,7 @@ const CUSTOM_THEMES_TEMPLATE: &str = r#"# ======================================
 
 "#;
 
+#[cfg(not(windows))]
 const LOOKUP_COMMAND_TEMPLATE: &str = r#"# ============================================================================
 # Lookup Command
 # ============================================================================
@@ -918,6 +919,42 @@ const LOOKUP_COMMAND_TEMPLATE: &str = r#"# =====================================
 #   synctex_editor: "nvim +{line} {file}"
 
 "#;
+#[cfg(windows)]
+const LOOKUP_COMMAND_TEMPLATE: &str = r#"# ============================================================================
+# Lookup Command
+# ============================================================================
+# Command to run when you press Space+l on selected text. On Windows it is
+# executed by Windows PowerShell. Single-quoted PowerShell strings are fully
+# literal; use '' for a single quote.
+# Use {} as a placeholder for the selected word. If no {} is present,
+# the selected text is appended as a shell-escaped argument.
+#
+# lookup_display controls how output is shown:
+#   popup          - capture stdout and show in a scrollable popup (default)
+#   fire_and_forget - spawn command and move on (e.g., open a browser)
+#
+# Example: CLI dictionary (output shown in popup)
+#   lookup_command: "dict '{}'"
+#   lookup_display: popup
+#
+# Example: online dictionary in browser
+#   lookup_command: "Start-Process 'https://www.merriam-webster.com/dictionary/{}'"
+#   lookup_display: fire_and_forget
+
+# ============================================================================
+# SyncTeX inverse search: editor command to run when you Ctrl+click,
+# secondary-click, or press 'gd' on a PDF rendered from LaTeX.
+# Placeholders: {file}, {line}, {column}
+#
+# Example: Neovim over a named pipe (start it with: nvim --listen \\.\pipe\nvim.pipe)
+#   synctex_editor: 'nvim --server \\.\pipe\nvim.pipe --remote-send "<C-\><C-n>:e {file}<CR>:{line}<CR>"'
+#
+# Example: open in new terminal nvim
+#   synctex_editor: "nvim +{line} {file}"
+
+"#;
+
+
 
 // Theme bootstrap reads the process-global settings: themes are registered
 // once at startup, before any App (and its RuntimeSettings) exists.
