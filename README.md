@@ -92,9 +92,19 @@ bash tools/package_windows.sh target/release/bookokrat.exe bookokrat-windows.zip
 ```
 
 > **Windows notes:**
-> - PDF/DjVu need a terminal with image support (e.g. Windows Terminal or WezTerm).
-> - For full Kitty graphics protocol support, consider using WSL with [Ghostty](https://ghostty.org/) or [Kitty](https://sw.kovidgoyal.net/kitty/).
-> - `--synctex-forward` (editor → viewer) is not supported on native Windows.
+> - PDF/DJVU and EPUB images need a terminal with graphics support. **Windows Terminal 1.22+**
+>   (Sixel) is the tested default; recent **WezTerm** builds also work (older WezTerm stable
+>   builds on Windows cannot display inline images because of their bundled ConPTY). Legacy
+>   `conhost`/`cmd.exe` runs EPUB text only.
+> - `lookup_command` and `synctex_editor` run through Windows PowerShell
+>   (`powershell.exe -NoProfile -NonInteractive`). Quote the `{}` placeholder inside the template,
+>   e.g. `lookup_command: "dict '{}'"` or
+>   `lookup_command: "Start-Process 'https://www.merriam-webster.com/dictionary/{}'"`.
+> - SyncTeX forward search works on Windows too, over a named pipe (`\\.\pipe\bookokrat-stx-…`):
+>   `bookokrat --synctex-forward 42:0:main.tex document.pdf`.
+> - `Ctrl+Z` suspend is not available on Windows (the key shows an info message instead).
+> - Data lives in `%APPDATA%\bookokrat\` (config, bookmarks, comments) and
+>   `%LOCALAPPDATA%\bookokrat\` (cache, log).
 > - For EPUB-only, build with `--no-default-features`.
 
 </details>

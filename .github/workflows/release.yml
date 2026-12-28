@@ -75,3 +75,52 @@ jobs:
           files: |
             target/${{ matrix.target }}/release/*.tar.gz
             target/${{ matrix.target }}/release/*.sha256
+
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            base-devel
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-clang
+
+      - name: Install Rust (stable-x86_64-pc-windows-gnu)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-x86_64-pc-windows-gnu
+
+      - name: Configure MuPDF tools
+        shell: msys2 {0}
+        run: |
+          ar_path=$(cygpath -m /ucrt64/bin/ar.exe)
+          ranlib_path=$(cygpath -m /ucrt64/bin/ranlib.exe)
+          echo "AR=$ar_path" >> "$GITHUB_ENV"
+          echo "RANLIB=$ranlib_path" >> "$GITHUB_ENV"
+          echo "LIBCLANG_PATH=$(cygpath -w /ucrt64/bin)" >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: msys2 {0}
+        run: cargo build --locked --release
+
+      - name: Package
+        shell: msys2 {0}
+        run: |
+          ARCHIVE="bookokrat-${{ github.ref_name }}-x86_64-pc-windows-gnu.zip"
+          bash tools/package_windows.sh target/release/bookokrat.exe "$ARCHIVE"
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Upload to Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            ${{ env.ARCHIVE }}
+            ${{ env.ARCHIVE }}.sha256

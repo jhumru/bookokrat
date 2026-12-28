@@ -738,8 +738,8 @@ mod win_pipe {
         INVALID_HANDLE_VALUE,
     };
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-        PIPE_ACCESS_DUPLEX,
+        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
     };
     use windows::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE,
@@ -849,7 +849,7 @@ mod win_pipe {
                 CreateFileW(
                     PCWSTR(w.as_ptr()),
                     (GENERIC_READ | GENERIC_WRITE).0,
-                    0,
+                    FILE_SHARE_MODE(0),
                     None,
                     OPEN_EXISTING,
                     FILE_FLAGS_AND_ATTRIBUTES(0),
