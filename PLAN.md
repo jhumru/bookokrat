@@ -516,3 +516,57 @@ in a subset of `tapes/*.tape`, `vhs_tests/README`/`PLAN.md` update.
   WezTerm supports kitty graphics SHM on Windows (PR #1810); Windows Terminal sixel since 1.22
   (stable 1.24 current); Windows Terminal does not support kitty graphics.
 * VHS v2.0.0 (Dec 2026) + CVT (Go VT emulator with kitty graphics + sixel) + xpty/ConPTY.
+
+---
+
+## 8. Implementation status (living log)
+
+**Branch:** `feat/windows-port` (this repo) · **Last updated:** 2026-12-28
+**CI status:** `Windows (GNU) build & tests` green on run
+[52262176527](https://github.com/jhumru/bookokrat/actions/runs/52262176527) (commit `0c7956e`):
+3 feature-config checks, **full `cargo test --locked`**, release build, package + smoke test, artifact
+upload. macOS host full `cargo test --locked` also green.
+
+### Done and verified
+
+* **Build (Phase 0/1):** PR #210 commits cherry-picked (EPUB-only + PJ/DJVU feature builds, DjVu
+  feature split, POSIX SHM/poll gating with chunked fallback, crossterm input on Windows). MSYS2
+  UCRT64 workflow `.github/workflows/windows-mingw.yml` (cached with `Swatinem/rust-cache`);
+  Windows job added to `release.yml` (ZIP + sha256); `tools/package_windows.sh`.
+* **Platform helpers:** `src/platform.rs` — Windows shell = PowerShell (`-EncodedCommand`, literal
+  single-quote escaping) used by `lookup_command`, SyncTeX editor launch and the SyncTeX test file
+  (now in `env::temp_dir()`); `open` crate with `shellexecute-on-windows` for files/URLs.
+* **Piped input:** `materialize` enabled on Windows; `CONIN$`/`CONOUT$` + `SetStdHandle` reattach.
+* **Terminal probe & picker:** `src/win_console.rs` writes DA1 / CSI 16 t / CSI 14 t / DSR to
+  `CONOUT$` and reassembles replies from `CONIN$` synthetic key records (preserving real input,
+  consuming WezTerm's key-up twins, temporarily enabling VT output mode, restoring it). Verified
+  against **Windows Terminal 1.25** (`?61;4;…;c` sixel, cell 10×20, window 1200×600) and
+  **WezTerm 20240203** (`?61;6;…;c`, cell 8×16). `terminal::query_picker()` replaces all direct
+  `Picker::from_query_stdio()` call sites on Windows; `TerminalKind::WindowsTerminal` added.
+* **PDF on Sixel:** PDF annotations now enabled for Sixel (overlays are baked into tiles like
+  iTerm2) — verified with visual selection, comment input and saved comment in Windows Terminal.
+* **Windows key events:** `key_event_to_input` strips SHIFT for all `Char` events (Shift+'?'
+  produced by Windows consoles now triggers `?` help).
+* **SyncTeX:** named-pipe transport (`\\.\pipe\bookokrat-stx-<stem>-<hash>`), wake-on-drop,
+  HRESULT→Win32 error mapping, ready handshake, Windows round-trip test. Real-world: forward search
+  from CLI jumped the running Windows Terminal instance to page 3 and showed the HUD.
+* **Windows path identity fixes (real bugs found by tests/real runs):** folder-library listed paths
+  use the plain spelling (no `\\?\`), bookmark `absolute_path` stored plain and `listed_path`
+  canonicalises it, TOC hrefs normalise `\` → `/` (epub crate joins NCX paths with `PathBuf` on
+  Windows, which had broken active-chapter marking and TOC jumps).
+* **Test portability:** `.gitattributes` (LF everywhere), `/dev/null` bookmark dummies → `None`
+  (ephemeral), clipboard test via PowerShell, lookup popup snapshot enabled on Windows,
+  cross-platform path assertions.
+* **Real-world evidence:** `evidence/phase0/` + `evidence/README.md` (Windows Terminal 1.25 +
+  WezTerm, 1920×1080 screenshots, captured via SSH → scheduled task → SendKeys → CopyFromScreen).
+
+### Open findings / next
+
+* **WezTerm stable 20240203 on Windows cannot display inline images** (bundled pre-1.22 ConPTY;
+  both iTerm2 and forced Sixel are blank). Text UI verified. Next: test a recent WezTerm
+  nightly on the box; document Terminal matrix (Windows Terminal is the graphics default on Windows).
+* Phase 2 remaining: verify EPUB images (Sixel) in WT, zoom/pan/dual/enhance/password/watch on
+  Windows, cell-metric edge cases, Windows Terminal DA1 check when sixel disabled.
+* Phase 1/3 remaining: `tools/` smoke on Windows, `--watch` reload check on NTFS, pipe eviction,
+  config migration checks, docs/help text polish (readme.txt / settings popup placeholders).
+* Phase 4: Windows VHS runner (ConPTY + CVT Go runner) and Windows goldens.
