@@ -114,6 +114,9 @@ rustix = { version = "0.38.4", features = ["stdio", "termios", "fs"] }
 windows = { version = "0.58.0", default-features = false, features = [
     "std",
     "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Memory",
+    "Win32_System_Pipes",
     "Win32_Storage_FileSystem",
     "Win32_Security",
 ] }

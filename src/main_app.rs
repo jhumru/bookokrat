@@ -1704,7 +1704,7 @@ impl App {
         // detection. On some terminals, the first query can fail during startup.
         let mut picker = None;
         for _ in 0..3 {
-            if let Ok(p) = crate::vendored::ratatui_image::picker::Picker::from_query_stdio() {
+            if let Ok(p) = crate::terminal::query_picker() {
                 picker = Some(p);
                 break;
             }

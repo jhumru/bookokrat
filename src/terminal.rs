@@ -33,6 +33,7 @@ pub enum TerminalKind {
     Warp,
     AppleTerminal,
     VsCode,
+    WindowsTerminal,
     Tmux,
     Other(String),
     Unknown,
@@ -148,10 +149,25 @@ pub fn detect_terminal_with_probe() -> TerminalCapabilities {
         .get_or_init(|| {
             let mut caps = detect_terminal();
             if caps.protocol.is_none() && !images_disabled() {
-                caps = match crate::vendored::ratatui_image::picker::Picker::from_query_stdio() {
-                    Ok(mut picker) => detect_terminal_with_picker(&mut picker),
-                    Err(_) => caps,
-                };
+                #[cfg(not(windows))]
+                {
+                    caps = match crate::vendored::ratatui_image::picker::Picker::from_query_stdio()
+                    {
+                        Ok(mut picker) => detect_terminal_with_picker(&mut picker),
+                        Err(_) => caps,
+                    };
+                }
+                #[cfg(windows)]
+                {
+                    // Windows has no terminal reply stream on stdin; the console
+                    // probe (DA1, cell size, window size) decides graphics support.
+                    if let Some(probe) = crate::win_console::probe()
+                        && probe.sixel
+                    {
+                        caps.protocol = Some(GraphicsProtocol::Sixel);
+                    }
+                    caps.supports_graphics = protocol_supports_graphics(caps.protocol);
+                }
             }
 
             #[cfg(feature = "pdf")]
@@ -247,6 +263,12 @@ fn detect_kind(env: &TerminalEnv) -> TerminalKind {
     }
     if env.term_program == "vscode" {
         return TerminalKind::VsCode;
+    }
+    // WT_SESSION can be inherited by other terminals started from Windows
+    // Terminal, so only classify as Windows Terminal after the more specific
+    // TERM_PROGRAM markers above.
+    if env.windows_terminal {
+        return TerminalKind::WindowsTerminal;
     }
     if env.kitty_window || env.kitty_pid {
         return TerminalKind::Kitty;
@@ -514,6 +536,27 @@ fn protocol_override_graphics_from_env() -> Option<GraphicsProtocol> {
         "kitty" => Some(GraphicsProtocol::Kitty),
         "iterm" | "iterm2" => Some(GraphicsProtocol::Iterm2),
         _ => None,
+    }
+}
+
+/// Create an image Picker using the platform's safe mechanism.
+///
+/// Unix queries the terminal over stdio (falling back to halfblocks).
+/// Windows never reads stdin directly: it uses the cached environment/probe
+/// capabilities plus the cell size measured by the console probe.
+pub fn query_picker() -> Result<Picker, crate::vendored::ratatui_image::errors::Errors> {
+    #[cfg(not(windows))]
+    {
+        Picker::from_query_stdio()
+    }
+    #[cfg(windows)]
+    {
+        let mut picker = Picker::from_fontsize(crate::win_console::cell_px().unwrap_or((10, 20)));
+        let protocol = detect_terminal_with_probe()
+            .protocol
+            .unwrap_or(GraphicsProtocol::Halfblocks);
+        picker.set_protocol_type(picker_protocol_for_graphics(protocol));
+        Ok(picker)
     }
 }
 

@@ -266,7 +266,7 @@ impl MarkdownTextReader {
     }
 
     pub fn new(settings: RuntimeSettings) -> Self {
-        let image_picker = match Picker::from_query_stdio() {
+        let image_picker = match crate::terminal::query_picker() {
             Ok(mut picker) => {
                 use crate::ratatui_image::picker::{Capability, ProtocolType};
                 let has_kitty = picker
