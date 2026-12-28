@@ -44,10 +44,10 @@ pub(crate) use types::link_visual_boxes;
 pub use types::{
     CharInfo, ImageData, LineBounds, LinkRect, LinkTarget, PageData, VecExt, ViewportUpdate,
 };
-pub use worker::{DocumentOpenError, open_document, unlock_document};
 #[cfg(feature = "djvu")]
 pub(crate) use worker::extract_djvu_line_bounds;
 pub(crate) use worker::is_djvu_path;
+pub use worker::{DocumentOpenError, open_document, unlock_document};
 pub use zoom::{ScrollDirection, Zoom};
 
 /// Default number of render workers

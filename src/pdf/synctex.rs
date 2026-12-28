@@ -491,9 +491,7 @@ pub fn synctex_socket_path(pdf_path: &Path) -> PathBuf {
     let hash = stable_path_hash(identity.as_bytes());
     #[cfg(windows)]
     {
-        PathBuf::from(format!(
-            r"\\.\pipe\bookokrat-stx-{safe_stem}-{hash:016x}"
-        ))
+        PathBuf::from(format!(r"\\.\pipe\bookokrat-stx-{safe_stem}-{hash:016x}"))
     }
     #[cfg(not(windows))]
     {
@@ -714,12 +712,7 @@ impl Drop for SyncTexListener {
 ///
 /// Used by `--synctex-forward` CLI mode.
 #[cfg(windows)]
-pub fn send_forward_command(
-    socket_path: &Path,
-    file: &str,
-    line: u32,
-    column: u32,
-) -> Result<()> {
+pub fn send_forward_command(socket_path: &Path, file: &str, line: u32, column: u32) -> Result<()> {
     let name = socket_path.to_string_lossy().into_owned();
     let payload = format!("forward {line} {column} {file}\n");
     win_pipe::send_forward(&name, &payload)
@@ -742,8 +735,8 @@ mod win_pipe {
         OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
     };
     use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE,
-        PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE,
+        PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
     };
     use windows::core::PCWSTR;
 

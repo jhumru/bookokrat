@@ -272,9 +272,7 @@ mod tests {
         let toc_items = TocParser::convert_navpoints_to_toc_items(&navpoints);
 
         match &toc_items[0] {
-            TocItem::Chapter {
-                href, anchor, ..
-            } => {
+            TocItem::Chapter { href, anchor, .. } => {
                 assert_eq!(href, "OEBPS/ch1.xhtml");
                 assert_eq!(anchor, &Some("section".to_string()));
             }

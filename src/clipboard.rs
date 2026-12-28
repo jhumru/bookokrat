@@ -167,9 +167,8 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let out = dir.path().join("out.txt");
         let escaped = out.display().to_string().replace('\'', "''");
-        let script = format!(
-            "[Console]::In.ReadToEnd() | Set-Content -NoNewline -LiteralPath '{escaped}'"
-        );
+        let script =
+            format!("[Console]::In.ReadToEnd() | Set-Content -NoNewline -LiteralPath '{escaped}'");
         let encoded = crate::platform::encode_powershell_command(&script);
         run_command(
             "powershell.exe",

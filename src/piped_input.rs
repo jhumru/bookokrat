@@ -223,8 +223,7 @@ pub fn reattach_stdin_to_tty() -> Result<()> {
         unsafe {
             SetStdHandle(STD_OUTPUT_HANDLE, conout)
                 .context("failed to attach CONOUT$ to stdout")?;
-            SetStdHandle(STD_ERROR_HANDLE, conout)
-                .context("failed to attach CONOUT$ to stderr")?;
+            SetStdHandle(STD_ERROR_HANDLE, conout).context("failed to attach CONOUT$ to stderr")?;
         }
     }
     Ok(())

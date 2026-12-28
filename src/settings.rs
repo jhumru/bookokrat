@@ -954,8 +954,6 @@ const LOOKUP_COMMAND_TEMPLATE: &str = r#"# =====================================
 
 "#;
 
-
-
 // Theme bootstrap reads the process-global settings: themes are registered
 // once at startup, before any App (and its RuntimeSettings) exists.
 

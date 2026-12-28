@@ -362,8 +362,9 @@ fn forced_protocol_for_kind(kind: &TerminalKind, env: &TerminalEnv) -> Option<Gr
     match kind {
         TerminalKind::Kitty | TerminalKind::Ghostty => Some(GraphicsProtocol::Kitty),
         TerminalKind::Konsole | TerminalKind::Warp => Some(GraphicsProtocol::Iterm2),
-        TerminalKind::WezTerm => inline_images_supported_by_env(env)
-            .then_some(GraphicsProtocol::Iterm2),
+        TerminalKind::WezTerm => {
+            inline_images_supported_by_env(env).then_some(GraphicsProtocol::Iterm2)
+        }
         TerminalKind::ITerm => {
             if iterm_supports_kitty(env) {
                 Some(GraphicsProtocol::Kitty)

@@ -245,8 +245,7 @@ mod tests {
     #[test]
     fn test_app_uses_test_terminal_size_before_first_draw() {
         let _terminal = create_test_terminal(123, 45);
-        let app =
-            App::new_with_config(Some("tests/testdata"), None, false, None, None);
+        let app = App::new_with_config(Some("tests/testdata"), None, false, None, None);
 
         assert_eq!(app.testing_terminal_size().width, 123);
         assert_eq!(app.testing_terminal_size().height, 45);
@@ -254,8 +253,7 @@ mod tests {
 
     #[test]
     fn test_app_syncs_test_terminal_size_when_input_arrives_before_first_draw() {
-        let mut app =
-            App::new_with_config(Some("tests/testdata"), None, false, None, None);
+        let mut app = App::new_with_config(Some("tests/testdata"), None, false, None, None);
         let _terminal = create_test_terminal(77, 31);
 
         app.handle_key_event(KeyEvent {

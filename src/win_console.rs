@@ -16,9 +16,9 @@ use windows::Win32::Storage::FileSystem::{
     WriteFile,
 };
 use windows::Win32::System::Console::{
-    GetConsoleMode, GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents, INPUT_RECORD,
-    KEY_EVENT, ReadConsoleInputW, SetConsoleMode, WriteConsoleInputW, CONSOLE_MODE,
-    CONSOLE_SCREEN_BUFFER_INFO, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+    CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode,
+    GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents, INPUT_RECORD, KEY_EVENT,
+    ReadConsoleInputW, SetConsoleMode, WriteConsoleInputW,
 };
 use windows::core::PCWSTR;
 
@@ -83,9 +83,8 @@ fn probe_uncached() -> io::Result<ConsoleProbe> {
     let mut saved_out_mode = CONSOLE_MODE::default();
     let have_out_mode = unsafe { GetConsoleMode(hout, &mut saved_out_mode) }.is_ok();
     if have_out_mode && !saved_out_mode.contains(ENABLE_VIRTUAL_TERMINAL_PROCESSING) {
-        let _ = unsafe {
-            SetConsoleMode(hout, saved_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING)
-        };
+        let _ =
+            unsafe { SetConsoleMode(hout, saved_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) };
     }
 
     let write_result = unsafe { WriteFile(hout, Some(QUERIES), None, None) }
@@ -224,7 +223,8 @@ mod tests {
 
     #[test]
     fn parses_windows_terminal_replies() {
-        let reply = "\x1b[?61;4;6;7;14;21;22;23;24;28;32;42;52c\x1b[6;20;10t\x1b[4;600;1200t\x1b[0n";
+        let reply =
+            "\x1b[?61;4;6;7;14;21;22;23;24;28;32;42;52c\x1b[6;20;10t\x1b[4;600;1200t\x1b[0n";
         let p = parse_replies(reply);
         assert!(p.sixel);
         assert_eq!(p.cell_px, Some((10, 20)));
