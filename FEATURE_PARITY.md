@@ -13,14 +13,16 @@ CI · `V` = Windows VHS headless runner + Windows goldens · `R` = real-terminal
 Terminal 1.25 / WezTerm stable) with screenshot · `M` = manual check.
 
 **Status 2026-12-28** (details in `PLAN.md` §8 and `evidence/README.md`; CI run
-[52274509211](https://github.com/jhumru/bookokrat/actions/runs/52274509211) green):
+[52312826257](https://github.com/jhumru/bookokrat/actions/runs/52312826257) green):
 
 * `T`/`C` covered across the suite: full `cargo test --locked` on `windows-latest` (695+ lib tests, keybinding
   tests, SVG snapshots, doc tests) plus release build, package/smoke and `tools/` scripts smoke.
 * `V` (Windows VHS runner, `vhs_tests/win/`): headless ConPTY (bundled WezTerm `conpty.dll` 1.22) + CVT
   emulator + PNG renderer, full tape DSL + additive `@win` lines; 12 screenshot tapes (123 goldens, blessed on
-  `windows-latest` in run 52288571176) cover PDF rendering/navigation/comments/marks/links/mouse/scroll/password/
-  reload/SyncTeX, normal-mode and EPUB demo flows. Kitty/WezTerm-only tapes are skipped by design.
+  `windows-latest` in run 52288571176 and re-blessed with render-state settle markers in run 52299224350) cover
+  PDF rendering/navigation/comments/marks/links/mouse/scroll/password/reload/SyncTeX, normal-mode and EPUB demo
+  flows. Kitty/WezTerm-only tapes are skipped by design. A clean cross-machine run on `MUNSHIJI` matches all 12
+  screenshot tapes (15/15 runnable tapes) against those CI-blessed goldens, including `pdf_render_stress` 20/20.
 * `R` verified on real terminals so far: EPUB reading/zen/help/search/active TOC, EPUB SVG images via Sixel and
   `--no-images` placeholder, piped stdin, PDF Sixel rendering, visual selection + comment save, normal mode,
   dual page, goto page, themed/invert/zoom/enhance, encrypted PDF prompt/unlock, `--watch` reload on NTFS,

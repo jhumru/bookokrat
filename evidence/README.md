@@ -65,19 +65,28 @@ cells + images (Consolas 18 px, geometric box/block glyphs) to PNG. See `vhs_tes
 
 * 123 Windows goldens for 12 tapes live in `vhs_tests/golden/win/`; they were blessed on
   `windows-latest` with the CI-built package via a `workflow_dispatch` run with `bless_vhs=true`
-  ([52288571176](https://github.com/jhumru/bookokrat/actions/runs/52288571176)) and the normal
-  Windows workflow now compares against them on every push.
-* Tapes that are kitty/wezterm-only or need local-only fixtures are skipped with a note; the three
-  `demo_*` tapes run (no screenshots). Additive `@win` lines supply pixel coordinates for the
-  fixed 160×45 / 10×20 px geometry in `pdf_links.tape` and `pdf_mouse_gestures.tape`, and a
-  PowerShell helper (`synctex_forward.ps1`) sends forward-search requests over the named pipe in
-  `pdf_synctex.tape`.
-* Cross-machine check: the same runner on `MUNSHIJI` (with the `a0e2ae8` package) was compared
-  against the CI-blessed goldens — 10 of the 12 screenshot tapes pass pixel-for-pixel (RMSE within
-  the 2% threshold), including mouse drags/clicks, comments, marks, SyncTeX jumps, reload and
-  password flows. `pdf_render_stress` has 2 timing-sensitive shots (`dual_pan_enhance`,
-  `farjump_zoom_race`) where the slow test box captured an intermediate blank-page frame before
-  the Sixel re-render finished; CI (the golden source) captures the settled rendered page.
+  (initial [52288571176](https://github.com/jhumru/bookokrat/actions/runs/52288571176);
+  re-blessed with the render-state settle markers in
+  [52299224350](https://github.com/jhumru/bookokrat/actions/runs/52299224350)) and the normal
+  Windows workflow now compares against them on every push (latest green run
+  [52312826257](https://github.com/jhumru/bookokrat/actions/runs/52312826257)).
+* Tapes that are kitty/wezterm-only or need local-only fixtures are skipped with a note (7 skips);
+  the 15 runnable tapes include the three `demo_*` tapes (no screenshots) and 12 screenshot tapes.
+  Additive `@win` lines supply pixel coordinates for the fixed 160×45 / 10×20 px geometry in
+  `pdf_links.tape` and `pdf_mouse_gestures.tape`, and a PowerShell helper (`synctex_forward.ps1`)
+  sends forward-search requests over the named pipe in `pdf_synctex.tape`.
+* Cross-machine check (fixed package `7418442`): a clean full run of the same runner on `MUNSHIJI`
+  against the CI-blessed goldens passes all 12 screenshot tapes (15/15 runnable tapes; RMSE within
+  the 2% threshold), including `pdf_render_stress` 20/20, mouse drags/clicks, comments, marks,
+  SyncTeX jumps, reload and password flows. The slower box exposed two non-Kitty timing bugs that
+  were fixed in the app:
+  * scroll/pan keys pressed while a zoom re-render was in flight were clamped against stale page
+    geometry (pan dropped / scroll under-clamped); offsets are now clamped once fresh
+    current-scale geometry arrives, so input is not lost;
+  * render-state waiting markers missed page jumps (`page_before` was read after the handler had
+    already changed the page) and zoom `RenderScale` actions, so the runner could settle on a
+    loading frame (`farjump_zoom_race`); waiting markers now cover render/viewport changes and
+    pages are tracked before the handler runs.
 * Bug found by the runner and fixed in `src/pdf/converter.rs`: jumping to a page that had already
   been Sixel-pre-encoded as a neighbour left the UI stuck on the previous page (converter skipped
   re-sending the frame for the predicted viewport while the UI waited for a frame before

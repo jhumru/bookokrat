@@ -597,9 +597,9 @@ package + smoke test, artifact upload. macOS host full `cargo test --locked` als
     and no visible `[ LOADING ]` badge (cells covered by Sixel don't count); waits for a
     reaction to unacknowledged input / successful shell activity (slow PDF decrypt/load).
   * Geometry 160×45 cells at 10×20 px (cell size reported to the app via CVT's CSI 16 t reply,
-    so Sixel strips are 1:1 with cells). 17 tapes pass end-to-end on `MUNSHIJI` (12 with
-    screenshots + 3 demos with 0 shots; kitty/wezterm-restricted tapes and docsite fixtures not
-    in the repo are skipped).
+    so Sixel strips are 1:1 with cells). 15 of the 22 tapes run on Windows and pass end-to-end on
+    `MUNSHIJI` (12 with screenshots + 3 demos with 0 shots; 5 kitty/wezterm-restricted tapes and
+    2 docsite fixtures not in the repo are skipped).
   * Additive `@win …` lines added to `pdf_links.tape`, `pdf_mouse_gestures.tape` (pixel coords
     for the 160×45 geometry) and `pdf_synctex.tape` (`synctex_forward.ps1` over the named pipe).
   * **bookokrat bug found & fixed:** on Sixel, jumping (SyncTeX forward) to a page that had
@@ -609,11 +609,24 @@ package + smoke test, artifact upload. macOS host full `cargo test --locked` als
     `NavigateTo` now clears those records for the target page on non-Kitty protocols, so
     navigation always yields a fresh frame.
   * Windows goldens: 123 PNGs (12 tapes) blessed on `windows-latest` via workflow_dispatch
-    `bless_vhs=true` (run [52288571176](https://github.com/jhumru/bookokrat/actions/runs/52288571176))
-    and committed under `vhs_tests/golden/win/` (`.gitignore` exception; macOS goldens stay in
-    their separate snapshots repo). Windows CI job builds the runner with Go, fetches the WezTerm
-    ConPTY bundle, runs the tapes (auto when goldens exist, or with `--update` + artifact upload
-    for `bless_vhs=true`) and uploads the report.
+    `bless_vhs=true` (initial run
+    [52288571176](https://github.com/jhumru/bookokrat/actions/runs/52288571176); re-blessed with
+    the render-state settle markers in run
+    [52299224350](https://github.com/jhumru/bookokrat/actions/runs/52299224350)) and committed
+    under `vhs_tests/golden/win/` (`.gitignore` exception; macOS goldens stay in their separate
+    snapshots repo). Windows CI job builds the runner with Go, fetches the WezTerm ConPTY bundle,
+    runs the tapes (auto when goldens exist, or with `--update` + artifact upload for
+    `bless_vhs=true`) and uploads the report.
+  * Cross-machine check: a clean full run of the same runner on `MUNSHIJI` against the
+    CI-blessed goldens passes all 12 screenshot tapes (15/15 runnable tapes; 7 skips as
+    designed), including `pdf_render_stress` 20/20. The slower box exposed two non-Kitty timing
+    bugs, both fixed in the app: scroll/pan keys pressed while a zoom re-render was in flight
+    were clamped against stale page geometry (dropping pan / under-scrolling), and the
+    render-state waiting markers missed page jumps/scale changes so the runner could settle on
+    a loading frame. Navigation offsets are now clamped once fresh current-scale geometry
+    arrives, and waiting markers cover render/viewport changes. CI run
+    [52312826257](https://github.com/jhumru/bookokrat/actions/runs/52312826257) is green against
+    the unchanged goldens.
 
 ### Open findings / next
 
@@ -623,4 +636,4 @@ package + smoke test, artifact upload. macOS host full `cargo test --locked` als
   legacy conhost = text/EPUB half-blocks.
 * Remaining verification: real-terminal mouse-driven flows (TOC clicks, drag selection) on
   Windows Terminal, lookup/SyncTeX editor launch in real PowerShell, DJVU real-terminal render,
-  cross-machine stability of CI goldens (box compare), rest of `FEATURE_PARITY.md` R rows.
+  rest of `FEATURE_PARITY.md` R rows.
