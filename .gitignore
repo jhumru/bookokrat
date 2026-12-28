@@ -50,7 +50,10 @@ tldr-cache/
 
 # VHS golden screenshots live in a separate repo (tests-bookokrat-snapshots),
 # cloned into this path. See vhs_tests/run.sh / CLAUDE.md.
-vhs_tests/golden/
+# Exception: Windows goldens are produced by the headless runner (vhs_tests/win)
+# and are kept here so the Windows CI job can compare against them.
+vhs_tests/golden/*
+!vhs_tests/golden/win/
 
 # nix build output symlink
 result

@@ -1,0 +1,7 @@
+# build outputs and fetched ConPTY runtime bundle
+vhs-win.exe
+vhs-win
+spike.exe
+spike
+conpty.dll
+OpenConsole.exe

@@ -86,6 +86,20 @@ On non-Windows hosts the runner works for development with `--env
 BOOKOKRAT_PROTOCOL=sixel` (the Unix picker path doesn't probe this way) and
 `--font` if no Menlo/DejaVu is found.
 
+## Goldens and CI
+
+Windows goldens live in `vhs_tests/golden/win/<tape>/<shot>.png`. The Windows
+workflow runs the VHS step automatically whenever goldens are present; a
+`workflow_dispatch` run with `bless_vhs: true` runs the tapes with `--update`
+against the CI-built package and uploads `vhs_tests/golden/win` (plus the HTML
+report) as the `bookokrat-vhs-report` artifact, so goldens can be blessed on
+the same runner image that later compares against them. Nothing updates
+committed goldens automatically.
+
+The CI job fetches `conpty.dll` and `OpenConsole.exe` from the WezTerm nightly
+Windows zip (ConPTY 1.22+) because the in-box ConPTY strips Sixel/Kitty
+sequences.
+
 ## Layout
 
 * `cmd/vhs-win/` — CLI entry point.
