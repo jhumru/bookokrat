@@ -577,11 +577,11 @@ impl SyncTexListener {
         let join_handle = std::thread::Builder::new()
             .name("synctex-listener".into())
             .spawn(move || {
-                let _ = ready_tx.send(());
-                win_pipe::listener_loop(name, tx, shutdown_clone);
+                win_pipe::listener_loop(name, tx, shutdown_clone, ready_tx);
             })
             .with_context(|| "Failed to spawn synctex listener thread")?;
 
+        // listener_loop signals once the first pipe instance exists.
         let _ = ready_rx.recv();
 
         log::info!("SyncTeX listener started on {}", socket_path.display());
@@ -773,11 +773,16 @@ mod win_pipe {
         Ok(handle)
     }
 
+    /// Low 16 bits of an HRESULT error as a Win32 error code.
+    fn win32_code(e: &windows::core::Error) -> u32 {
+        (e.code().0 as u32) & 0xFFFF
+    }
+
     fn wait_for_client(handle: HANDLE) -> std::io::Result<()> {
         match unsafe { ConnectNamedPipe(handle, None) } {
             Ok(()) => Ok(()),
-            Err(e) if e.code().0 == ERROR_PIPE_CONNECTED.0 as i32 => Ok(()),
-            Err(e) => Err(std::io::Error::from_raw_os_error(e.code().0)),
+            Err(e) if win32_code(&e) == ERROR_PIPE_CONNECTED.0 => Ok(()),
+            Err(e) => Err(std::io::Error::from_raw_os_error(win32_code(&e) as i32)),
         }
     }
 
@@ -785,7 +790,9 @@ mod win_pipe {
         name: String,
         tx: flume::Sender<SyncTexCommand>,
         shutdown: Arc<AtomicBool>,
+        ready: std::sync::mpsc::SyncSender<()>,
     ) {
+        let mut ready = Some(ready);
         while !shutdown.load(Ordering::Relaxed) {
             let handle = match create_instance(&name) {
                 Ok(h) => h,
@@ -795,6 +802,10 @@ mod win_pipe {
                     continue;
                 }
             };
+            // The first pipe instance now exists: let start() return.
+            if let Some(ready) = ready.take() {
+                let _ = ready.send(());
+            }
             if shutdown.load(Ordering::Relaxed) {
                 unsafe {
                     let _ = CloseHandle(handle);
@@ -885,7 +896,7 @@ mod win_pipe {
                 Ok(h) => break h,
                 Err(e)
                     if Instant::now() < deadline
-                        && (e.code().0 == ERROR_PIPE_BUSY.0 as i32 || e.code().0 == 2) =>
+                        && (win32_code(&e) == ERROR_PIPE_BUSY.0 || win32_code(&e) == 2) =>
                 {
                     unsafe {
                         let _ = WaitNamedPipeW(PCWSTR(w.as_ptr()), 100);

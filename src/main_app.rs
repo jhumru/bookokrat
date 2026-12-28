@@ -1406,9 +1406,11 @@ impl App {
         // Extract metadata early (before doc is moved)
         let epub_title = doc.mdata("title").map(|m| m.value.clone());
         let epub_author = doc.mdata("creator").map(|m| m.value.clone());
-        let abs_path = std::fs::canonicalize(path)
-            .ok()
-            .map(|p| p.to_string_lossy().into_owned());
+        let abs_path = std::fs::canonicalize(path).ok().map(|p| {
+            crate::library::plain_spelling(&p)
+                .to_string_lossy()
+                .into_owned()
+        });
 
         // Clear jump list when opening a new book (jump list is per-book)
         self.jump_list.clear();
@@ -1781,9 +1783,11 @@ impl App {
         );
 
         // Save initial bookmark with metadata
-        let abs_path = std::fs::canonicalize(path)
-            .ok()
-            .map(|p| p.to_string_lossy().into_owned());
+        let abs_path = std::fs::canonicalize(path).ok().map(|p| {
+            crate::library::plain_spelling(&p)
+                .to_string_lossy()
+                .into_owned()
+        });
         let restored_page = if !ignore_bookmarks {
             self.current_book_bookmarks()
                 .get_bookmark(path)

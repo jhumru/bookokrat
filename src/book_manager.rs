@@ -178,7 +178,10 @@ impl BookManager {
             return Some(path.to_string());
         }
         let directory = std::fs::canonicalize(&self.scan_directory).ok()?;
-        let relative = Path::new(absolute_path?).strip_prefix(directory).ok()?;
+        // Compare canonical forms so verbatim ("\\?\") and plain Windows
+        // spellings of the same file resolve to the listed row.
+        let absolute = std::fs::canonicalize(absolute_path?).ok()?;
+        let relative = absolute.strip_prefix(directory).ok()?;
         let listed = Path::new(&self.scan_directory).join(relative);
         let listed = listed.to_str()?;
         self.contains_book(listed).then(|| listed.to_string())
