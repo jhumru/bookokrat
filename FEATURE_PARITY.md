@@ -12,6 +12,22 @@ Verification codes: `T` = `cargo test` on windows-latest (unit / SVG snapshot / 
 CI · `V` = Windows VHS headless runner + Windows goldens · `R` = real-terminal run on `MUNSHIJI` (Windows
 Terminal 1.25 / WezTerm stable) with screenshot · `M` = manual check.
 
+**Status 2026-12-28** (details in `PLAN.md` §8 and `evidence/README.md`; CI run
+[52274509211](https://github.com/jhumru/bookokrat/actions/runs/52274509211) green):
+
+* `T`/`C` covered across the suite: full `cargo test --locked` on `windows-latest` (695+ lib tests, keybinding
+  tests, SVG snapshots, doc tests) plus release build, package/smoke and `tools/` scripts smoke.
+* `R` verified on real terminals so far: EPUB reading/zen/help/search/active TOC, EPUB SVG images via Sixel and
+  `--no-images` placeholder, piped stdin, PDF Sixel rendering, visual selection + comment save, normal mode,
+  dual page, goto page, themed/invert/zoom/enhance, encrypted PDF prompt/unlock, `--watch` reload on NTFS,
+  SyncTeX forward search over the named pipe, clipboard copy (`Space+c`), settings popup Integrations tab,
+  WezTerm stable graceful degradation (half-block EPUB images, PDF blocked notice) and WezTerm nightly iTerm2
+  PDF rendering.
+* Not yet verified / remaining: Windows VHS runner + goldens (`V`, Phase 4 — S0.4 spike passes: ConPTY + CVT
+  with bundled `conpty.dll`/`OpenConsole.exe` 1.22 delivers Sixel as decoded `ImagePlacement`s), mouse-driven
+  selection/click flows on Windows, `lookup_command` and SyncTeX editor launching in real PowerShell
+  (unit/snapshot covered), DJVU real-terminal render, remaining `R`-marked rows above.
+
 ---
 
 ## 1. Functional parity

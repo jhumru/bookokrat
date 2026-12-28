@@ -523,9 +523,9 @@ in a subset of `tapes/*.tape`, `vhs_tests/README`/`PLAN.md` update.
 
 **Branch:** `feat/windows-port` (this repo) · **Last updated:** 2026-12-28
 **CI status:** `Windows (GNU) build & tests` green on run
-[52262176527](https://github.com/jhumru/bookokrat/actions/runs/52262176527) (commit `0c7956e`):
-3 feature-config checks, **full `cargo test --locked`**, release build, package + smoke test, artifact
-upload. macOS host full `cargo test --locked` also green.
+[52274509211](https://github.com/jhumru/bookokrat/actions/runs/52274509211) (commit `bd19883`):
+3 feature-config checks, **full `cargo test --locked`**, `tools/` Python smoke step, release build,
+package + smoke test, artifact upload. macOS host full `cargo test --locked` also green.
 
 ### Done and verified
 
@@ -557,16 +557,41 @@ upload. macOS host full `cargo test --locked` also green.
 * **Test portability:** `.gitattributes` (LF everywhere), `/dev/null` bookmark dummies → `None`
   (ephemeral), clipboard test via PowerShell, lookup popup snapshot enabled on Windows,
   cross-platform path assertions.
-* **Real-world evidence:** `evidence/phase0/` + `evidence/README.md` (Windows Terminal 1.25 +
-  WezTerm, 1920×1080 screenshots, captured via SSH → scheduled task → SendKeys → CopyFromScreen).
+* **Real-world evidence:** `evidence/phase0/` and `evidence/phase2/` + `evidence/README.md`
+  (Windows Terminal 1.25, WezTerm stable 20240203 and nightly 20261223; 1920×1080 screenshots,
+  captured via SSH → scheduled task → SendKeys → CopyFromScreen).
+* **Phase 2 — terminal capabilities, images, PDF (done):**
+  * Windows Terminal now counts as true-color (`WT_SESSION` implies 24-bit SGR; WT sets neither
+    `COLORTERM` nor `TERM`) — log shows `truecolor=true`.
+  * WezTerm version gate on Windows: builds before `2025-02-08` bundled a pre-1.22 ConPTY that
+    drops inline images. Old builds now degrade gracefully: EPUB illustrations via half-block
+    mosaic, PDF/DJVU hidden + warning toast `WezTerm builds on Windows before 2025-02 …` (text in
+    `bookokrat.log`). Nightly `20261223-231546` (ConPTY 1.22.2502.04002) passes the gate and
+    renders PDF pages through iTerm2 inline images; `Iterm2` protocol and `truecolor=true`.
+  * EPUB SVG illustrations render via Sixel in WT; `--no-images` shows the
+    `[image: …]` placeholder (EPUB) and exits with an explanatory CLI error (PDF/DJVU).
+  * PDF in WT (Sixel): dual-page, `space g` goto page, themed rendering (`I`), invert (`i`),
+    zoom (`=`), enhance (`e`), encrypted PDF password prompt + unlock + rendered page,
+    `--watch` reload on NTFS (A→B→C), annotations/comments/selection (phase 0).
+  * Clipboard `space c` copies the chapter (verified via `Get-Clipboard`: 12 814 chars).
+  * Settings popup + default config template are Windows-aware (PowerShell lookup examples,
+    named-pipe Neovim SyncTeX syntax, `%TEMP%` test file); unix text unchanged.
+  * CI runs `tools/` fixture scripts under Windows Python (`reportlab` installed) — green.
+  * `readme.txt`/`README.md` document PowerShell shell, named pipe SyncTeX, Sixel/WezTerm matrix.
+* **Phase 4 spike (S0.4, passing):** headless Go spike (`vhs_tests/win/`) spawns `bookokrat.exe` in
+  a real pseudo console via `xpty`/ConPTY, feeds output to CVT (`charm.land/cvt v1.1.0`) and reads
+  the screen. Finding: the in-box ConPTY (conhost 10.0.26100.1) strips Sixel/Kitty sequences
+  (0 DCS reached the harness even with `BOOKOKRAT_PROTOCOL=sixel`); loading WezTerm's bundled
+  `conpty.dll` + `OpenConsole.exe` (1.22.2502.04002) next to the harness fixes it — bookokrat's
+  probe detects Sixel and 54 strips arrive as 54 `ImagePlacement`s in CVT. `internal/conpty` loads
+  `conpty.dll` from `$VHS_CONPTY_DLL` or beside the executable, falling back to kernel32 ConPTY.
 
 ### Open findings / next
 
-* **WezTerm stable 20240203 on Windows cannot display inline images** (bundled pre-1.22 ConPTY;
-  both iTerm2 and forced Sixel are blank). Text UI verified. Next: test a recent WezTerm
-  nightly on the box; document Terminal matrix (Windows Terminal is the graphics default on Windows).
-* Phase 2 remaining: verify EPUB images (Sixel) in WT, zoom/pan/dual/enhance/password/watch on
-  Windows, cell-metric edge cases, Windows Terminal DA1 check when sixel disabled.
-* Phase 1/3 remaining: `tools/` smoke on Windows, `--watch` reload check on NTFS, pipe eviction,
-  config migration checks, docs/help text polish (readme.txt / settings popup placeholders).
-* Phase 4: Windows VHS runner (ConPTY + CVT Go runner) and Windows goldens.
+* **WezTerm stable 20240203 on Windows** cannot display inline images (bundled pre-1.22 ConPTY);
+  handled by the version gate above (EPUB half-blocks, PDF blocked with notice). Terminal matrix:
+  Windows Terminal 1.22+ (Sixel) is the Windows graphics default; WezTerm nightly/newer = iTerm2;
+  legacy conhost = text/EPUB half-blocks.
+* Phase 4 remaining: turn the spike into the Windows VHS runner (tape DSL coverage, CVT → PNG
+  renderer with bundled font, image compare, additive `@win…` tape lines, Windows goldens,
+  CI job downloading/extracting `conpty.dll`+`OpenConsole.exe` from a WezTerm release).
