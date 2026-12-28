@@ -7868,22 +7868,14 @@ impl App {
             Ok(scanner) => {
                 log::info!("Loaded SyncTeX data from {}", synctex_path.display());
                 let scanner = std::sync::Arc::new(scanner);
-                // Editor -> viewer forward search needs a Unix socket.
-                #[cfg(not(unix))]
-                if announce {
-                    self.show_info(
-                        "SyncTeX enabled (Ctrl+click, right-click, or gd to jump to source)",
-                    );
-                }
-                #[cfg(unix)]
+                // Editor -> viewer forward search uses a Unix socket or, on
+                // Windows, a named pipe.
                 let socket_path = crate::pdf::synctex::synctex_socket_path(doc_path);
-                #[cfg(unix)]
                 let (tx, rx) = flume::unbounded();
 
-                #[cfg(unix)]
                 match crate::pdf::synctex::SyncTexListener::start(socket_path.clone(), tx) {
                     Ok(listener) => {
-                        log::info!("SyncTeX socket: {}", socket_path.display());
+                        log::info!("SyncTeX IPC endpoint: {}", socket_path.display());
                         self.synctex_listener = Some(listener);
                         self.synctex_rx = Some(rx);
                         if announce {
@@ -7895,7 +7887,7 @@ impl App {
                     Err(e) => {
                         log::warn!("Failed to start SyncTeX listener: {e}");
                         if announce {
-                            self.show_info("SyncTeX loaded but socket listener failed");
+                            self.show_info("SyncTeX loaded but IPC listener failed");
                         }
                     }
                 }

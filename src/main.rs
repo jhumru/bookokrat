@@ -140,6 +140,7 @@ fn handle_synctex_forward(spec: &str, pdf_file: Option<&str>) -> Result<()> {
         .ok_or_else(|| anyhow::anyhow!("--synctex-forward requires a PDF file argument"))?;
     let socket_path = synctex::synctex_socket_path(Path::new(pdf_path));
 
+    #[cfg(unix)]
     if !socket_path.exists() {
         anyhow::bail!(
             "No running Bookokrat instance found for '{}' (expected socket at {})",
@@ -148,8 +149,12 @@ fn handle_synctex_forward(spec: &str, pdf_file: Option<&str>) -> Result<()> {
         );
     }
 
-    synctex::send_forward_command(&socket_path, file, line, column)
-        .map_err(|e| anyhow::anyhow!("SyncTeX forward search failed: {e}"))
+    synctex::send_forward_command(&socket_path, file, line, column).map_err(|e| {
+        anyhow::anyhow!(
+            "No running Bookokrat instance found for '{}' or SyncTeX forward search failed: {e}",
+            pdf_path
+        )
+    })
 }
 
 fn main() -> Result<()> {

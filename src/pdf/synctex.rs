@@ -459,7 +459,7 @@ fn parse_element(s: &str) -> Option<ElementData> {
 // Socket-based IPC for editor integration
 // ---------------------------------------------------------------------------
 
-/// Command received from an editor via the Unix socket.
+/// Command received from an editor via the local IPC endpoint (Unix socket or Windows named pipe).
 #[derive(Debug, Clone)]
 pub enum SyncTexCommand {
     /// Forward search: navigate to the PDF position for the given source location.
@@ -470,7 +470,8 @@ pub enum SyncTexCommand {
     },
 }
 
-/// Compute the deterministic socket path for a given PDF file.
+/// Compute the deterministic local IPC endpoint for a given PDF file:
+/// a Unix domain socket path on Unix, a named pipe (`\\.\pipe\...`) on Windows.
 pub fn synctex_socket_path(pdf_path: &Path) -> PathBuf {
     let stem = pdf_path
         .file_stem()
@@ -481,17 +482,24 @@ pub fn synctex_socket_path(pdf_path: &Path) -> PathBuf {
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .take(16)
         .collect();
+    let safe_stem = if safe_stem.is_empty() {
+        "pdf"
+    } else {
+        safe_stem.as_str()
+    };
     let identity = normalized_pdf_identity(pdf_path);
     let hash = stable_path_hash(identity.as_bytes());
-    let dir = std::env::temp_dir();
-    dir.join(format!(
-        "bookokrat-stx-{}-{hash:016x}.sock",
-        if safe_stem.is_empty() {
-            "pdf"
-        } else {
-            safe_stem.as_str()
-        }
-    ))
+    #[cfg(windows)]
+    {
+        PathBuf::from(format!(
+            r"\\.\pipe\bookokrat-stx-{safe_stem}-{hash:016x}"
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        let dir = std::env::temp_dir();
+        dir.join(format!("bookokrat-stx-{safe_stem}-{hash:016x}.sock"))
+    }
 }
 
 fn normalized_pdf_identity(pdf_path: &Path) -> String {
@@ -520,7 +528,6 @@ fn stable_path_hash(bytes: &[u8]) -> u64 {
 /// Parse a text command line into a SyncTexCommand.
 ///
 /// Format: `forward <line> <column> <file>`
-#[cfg_attr(not(unix), allow(dead_code))]
 fn parse_command(line: &str) -> Option<SyncTexCommand> {
     let line = line.trim();
     if let Some(rest) = line.strip_prefix("forward ") {
@@ -551,12 +558,39 @@ pub struct SyncTexListener {
 }
 
 impl SyncTexListener {
-    /// Start listening on the given socket path.
+    /// Start listening on the given named pipe (`\\.\pipe\...`).
     ///
     /// Commands are sent to `tx`. The listener thread runs until dropped.
-    #[cfg(not(unix))]
-    pub fn start(_socket_path: PathBuf, _tx: flume::Sender<SyncTexCommand>) -> Result<Self> {
-        anyhow::bail!("SyncTeX editor integration requires Unix domain sockets")
+    #[cfg(windows)]
+    pub fn start(socket_path: PathBuf, tx: flume::Sender<SyncTexCommand>) -> Result<Self> {
+        let name = socket_path.to_string_lossy().into_owned();
+        if !name.starts_with(r"\\.\pipe\") {
+            anyhow::bail!("invalid SyncTeX pipe name: {name}");
+        }
+
+        let shutdown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let shutdown_clone = shutdown.clone();
+
+        // Rendezvous so the listener thread exists before start() returns.
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<()>(0);
+
+        let join_handle = std::thread::Builder::new()
+            .name("synctex-listener".into())
+            .spawn(move || {
+                let _ = ready_tx.send(());
+                win_pipe::listener_loop(name, tx, shutdown_clone);
+            })
+            .with_context(|| "Failed to spawn synctex listener thread")?;
+
+        let _ = ready_rx.recv();
+
+        log::info!("SyncTeX listener started on {}", socket_path.display());
+
+        Ok(SyncTexListener {
+            socket_path,
+            shutdown,
+            join_handle: Some(join_handle),
+        })
     }
 
     /// Start listening on the given socket path.
@@ -662,31 +696,223 @@ impl Drop for SyncTexListener {
     fn drop(&mut self) {
         self.shutdown
             .store(true, std::sync::atomic::Ordering::Relaxed);
-        // Connect briefly to unblock the accept() call
+        // Connect briefly to unblock the accept()/ConnectNamedPipe() call.
         #[cfg(unix)]
         let _ = std::os::unix::net::UnixStream::connect(&self.socket_path);
+        #[cfg(windows)]
+        win_pipe::wake(&self.socket_path);
         if let Some(handle) = self.join_handle.take() {
             let _ = handle.join();
         }
+        #[cfg(unix)]
         let _ = std::fs::remove_file(&self.socket_path);
-        log::info!(
-            "SyncTeX listener stopped, removed {}",
-            self.socket_path.display()
-        );
+        log::info!("SyncTeX listener stopped ({})", self.socket_path.display());
     }
 }
 
 /// Send a forward search command to a running Bookokrat instance.
 ///
 /// Used by `--synctex-forward` CLI mode.
-#[cfg(not(unix))]
+#[cfg(windows)]
 pub fn send_forward_command(
-    _socket_path: &Path,
-    _file: &str,
-    _line: u32,
-    _column: u32,
+    socket_path: &Path,
+    file: &str,
+    line: u32,
+    column: u32,
 ) -> Result<()> {
-    anyhow::bail!("SyncTeX editor integration requires Unix domain sockets")
+    let name = socket_path.to_string_lossy().into_owned();
+    let payload = format!("forward {line} {column} {file}\n");
+    win_pipe::send_forward(&name, &payload)
+}
+
+#[cfg(windows)]
+mod win_pipe {
+    use anyhow::{Context, Result};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+    use windows::Win32::Foundation::{
+        CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE,
+        INVALID_HANDLE_VALUE,
+    };
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        PIPE_ACCESS_DUPLEX,
+    };
+    use windows::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE,
+        PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    };
+    use windows::core::PCWSTR;
+
+    use super::{SyncTexCommand, parse_command};
+
+    fn wide(name: &str) -> Vec<u16> {
+        name.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn create_instance(name: &str) -> std::io::Result<HANDLE> {
+        let w = wide(name);
+        let handle = unsafe {
+            CreateNamedPipeW(
+                PCWSTR(w.as_ptr()),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                PIPE_UNLIMITED_INSTANCES,
+                4096,
+                4096,
+                0,
+                None,
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE || handle.0.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(handle)
+    }
+
+    fn wait_for_client(handle: HANDLE) -> std::io::Result<()> {
+        match unsafe { ConnectNamedPipe(handle, None) } {
+            Ok(()) => Ok(()),
+            Err(e) if e.code().0 == ERROR_PIPE_CONNECTED.0 as i32 => Ok(()),
+            Err(e) => Err(std::io::Error::from_raw_os_error(e.code().0)),
+        }
+    }
+
+    pub fn listener_loop(
+        name: String,
+        tx: flume::Sender<SyncTexCommand>,
+        shutdown: Arc<AtomicBool>,
+    ) {
+        while !shutdown.load(Ordering::Relaxed) {
+            let handle = match create_instance(&name) {
+                Ok(h) => h,
+                Err(e) => {
+                    log::error!("SyncTeX pipe create failed: {e}");
+                    std::thread::sleep(Duration::from_millis(200));
+                    continue;
+                }
+            };
+            if shutdown.load(Ordering::Relaxed) {
+                unsafe {
+                    let _ = CloseHandle(handle);
+                }
+                break;
+            }
+            if let Err(e) = wait_for_client(handle) {
+                log::warn!("SyncTeX pipe connect failed: {e}");
+                unsafe {
+                    let _ = CloseHandle(handle);
+                }
+                continue;
+            }
+            if shutdown.load(Ordering::Relaxed) {
+                unsafe {
+                    let _ = CloseHandle(handle);
+                }
+                break;
+            }
+            // Owned file closes the handle when dropped.
+            let mut writer = unsafe { std::fs::File::from_raw_handle(handle.0 as _) };
+            if let Ok(reader_file) = writer.try_clone() {
+                let reader = BufReader::new(reader_file);
+                for line_result in reader.lines() {
+                    let Ok(line) = line_result else { break };
+                    if let Some(cmd) = parse_command(&line) {
+                        if tx.send(cmd).is_err() {
+                            return;
+                        }
+                        let _ = writer.write_all(b"ok\n");
+                        let _ = writer.flush();
+                    } else {
+                        log::warn!("Unknown synctex command: {line}");
+                        let _ = writer.write_all(b"error unknown command\n");
+                        let _ = writer.flush();
+                    }
+                }
+            }
+            // Closing the last handle disconnects the pipe instance.
+            drop(writer);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Connect briefly to the pipe so a listener blocked in ConnectNamedPipe wakes up.
+    pub fn wake(socket_path: &std::path::Path) {
+        let name = socket_path.to_string_lossy().into_owned();
+        let w = wide(&name);
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < deadline {
+            match unsafe {
+                CreateFileW(
+                    PCWSTR(w.as_ptr()),
+                    (GENERIC_READ | GENERIC_WRITE).0,
+                    0,
+                    None,
+                    OPEN_EXISTING,
+                    FILE_FLAGS_AND_ATTRIBUTES(0),
+                    None,
+                )
+            } {
+                Ok(handle) => {
+                    unsafe {
+                        let _ = CloseHandle(handle);
+                    }
+                    return;
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(15)),
+            }
+        }
+    }
+
+    pub fn send_forward(name: &str, payload: &str) -> Result<()> {
+        let w = wide(name);
+        let deadline = Instant::now() + Duration::from_millis(1000);
+        let handle = loop {
+            match unsafe {
+                CreateFileW(
+                    PCWSTR(w.as_ptr()),
+                    (GENERIC_READ | GENERIC_WRITE).0,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    None,
+                    OPEN_EXISTING,
+                    FILE_FLAGS_AND_ATTRIBUTES(0),
+                    None,
+                )
+            } {
+                Ok(h) => break h,
+                Err(e)
+                    if Instant::now() < deadline
+                        && (e.code().0 == ERROR_PIPE_BUSY.0 as i32 || e.code().0 == 2) =>
+                {
+                    unsafe {
+                        let _ = WaitNamedPipeW(PCWSTR(w.as_ptr()), 100);
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => {
+                    anyhow::bail!("Failed to connect to SyncTeX pipe {name}: {e}");
+                }
+            }
+        };
+        let owned = unsafe { OwnedHandle::from_raw_handle(handle.0 as _) };
+        let mut file = std::fs::File::from(owned);
+        file.write_all(payload.as_bytes())
+            .with_context(|| format!("Failed to write to SyncTeX pipe {name}"))?;
+        file.flush()?;
+
+        let reader = BufReader::new(file.try_clone()?);
+        let mut response = String::new();
+        let mut reader = reader;
+        reader.read_line(&mut response)?;
+        match response.trim() {
+            "ok" => Ok(()),
+            "" => anyhow::bail!("SyncTeX listener closed without acknowledging the command"),
+            other => anyhow::bail!("SyncTeX listener error: {other}"),
+        }
+    }
 }
 
 /// Send a forward search command to a running Bookokrat instance.
@@ -1024,6 +1250,32 @@ mod tests {
 
         drop(listener);
         assert!(!socket_path.exists(), "Socket file should be cleaned up");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn test_pipe_listener_roundtrip() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let socket_path = synctex_socket_path(&tmp.path().join("doc.pdf"));
+        assert!(socket_path.to_string_lossy().starts_with(r"\\.\pipe\"));
+
+        let (tx, rx) = flume::unbounded();
+        let listener = SyncTexListener::start(socket_path.clone(), tx).unwrap();
+
+        send_forward_command(&socket_path, r"C:\work\main.tex", 42, 1).unwrap();
+
+        std::thread::sleep(std::time::Duration::from_millis(200));
+
+        let cmd = rx.try_recv().expect("Should have received a command");
+        match cmd {
+            SyncTexCommand::Forward { file, line, column } => {
+                assert_eq!(file, r"C:\work\main.tex");
+                assert_eq!(line, 42);
+                assert_eq!(column, 1);
+            }
+        }
+
+        drop(listener);
     }
 
     // -- test_multifile (5-page document with \input{} sub-files) -------------
