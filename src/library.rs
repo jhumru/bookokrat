@@ -90,7 +90,7 @@ const BOOKMARKS_FILE_NAME: &str = "bookmarks.json";
 
 /// Windows spells canonical paths `\\?\C:\…`. A folder's library is keyed by
 /// the plain spelling, the one a launch inside the folder uses.
-fn plain_spelling(path: &Path) -> PathBuf {
+pub(crate) fn plain_spelling(path: &Path) -> PathBuf {
     match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
         Some(plain) if !plain.starts_with(r"UNC\") => PathBuf::from(plain),
         _ => path.to_path_buf(),

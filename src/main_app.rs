@@ -2512,8 +2512,9 @@ impl App {
             return Ok(Some((self.root_library.clone(), folder.to_string())));
         }
         // A folder's library names its books by absolute path, like any
-        // library opened from elsewhere.
-        let folder = std::fs::canonicalize(folder)?;
+        // library opened from elsewhere. Use the plain spelling (no Windows
+        // \\?\ verbatim prefix) so it matches a launch inside the folder.
+        let folder = crate::library::plain_spelling(&std::fs::canonicalize(folder)?);
         let listed_as = folder
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("folder name is not valid UTF-8"))?
@@ -2528,7 +2529,7 @@ impl App {
             return None;
         }
         let root = std::fs::canonicalize(self.book_manager.root_directory()).ok()?;
-        store.most_recent_nested_book(&root)
+        store.most_recent_nested_book(&crate::library::plain_spelling(&root))
     }
 
     /// Extracted images go to the cache of the library the open book belongs to.
