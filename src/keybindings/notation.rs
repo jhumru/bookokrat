@@ -163,12 +163,10 @@ pub fn key_event_to_input(event: &KeyEvent) -> KeyInput {
     let mut modifiers = event.modifiers;
     let code = event.code;
 
-    // crossterm reports uppercase chars as Shift+char; we normalize:
-    // Shift+Char('A') stays as-is (the uppercase char IS the identity)
-    // but we strip SHIFT from the modifiers since the char itself carries the case.
-    if let KeyCode::Char(c) = code
-        && c.is_ascii_uppercase()
-    {
+    // crossterm reports shifted chars as Shift+char (uppercase letters, but
+    // also punctuation such as '?' = Shift+'/' on Windows consoles). The char
+    // itself carries the case/symbol, so strip SHIFT from the modifiers.
+    if let KeyCode::Char(_) = code {
         modifiers.remove(KeyModifiers::SHIFT);
     }
 
@@ -896,6 +894,15 @@ mod tests {
         let event = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
         let expected = parse("<C-d>");
         assert_eq!(key_event_to_input(&event), expected.0[0]);
+    }
+
+    #[test]
+    fn key_event_to_input_shifted_punctuation_strips_shift() {
+        // Windows consoles report '?' as Shift+'/' with SHIFT set; bindings
+        // are written for the produced character ("?" => ToggleHelp).
+        let event = KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT);
+        let expected = KeyInput::char('?');
+        assert_eq!(key_event_to_input(&event), expected);
     }
 
     #[test]

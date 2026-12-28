@@ -41,6 +41,12 @@ jobs:
         with:
           toolchain: stable-x86_64-pc-windows-gnu
 
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          cache-on-failure: true
+
       - name: Configure and verify MuPDF tools
         shell: msys2 {0}
         run: |
@@ -54,14 +60,16 @@ jobs:
           echo "RANLIB=$ranlib_path" >> "$GITHUB_ENV"
           echo "LIBCLANG_PATH=$(cygpath -w /ucrt64/bin)" >> "$GITHUB_ENV"
 
-      - name: Check feature configurations and run platform tests
+      - name: Check feature configurations
         shell: msys2 {0}
         run: |
           cargo check --locked --tests
           cargo check --locked --tests --no-default-features --features pdf,svg
           cargo check --locked --tests --no-default-features
-          cargo test --locked --lib pdf::kittyv2::kgfx::region::tests
-          cargo test --locked --lib pdf::synctex::tests
+
+      - name: Run test suite
+        shell: msys2 {0}
+        run: cargo test --locked
 
       - name: Build
         shell: msys2 {0}
