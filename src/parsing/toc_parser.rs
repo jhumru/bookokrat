@@ -11,14 +11,21 @@ pub struct TocParser;
 
 // todo all methods needs to be static
 impl TocParser {
-    /// Split href into path and anchor components
+    /// Split href into path and anchor components.
+    ///
+    /// Backslashes are normalized to `/` first: on Windows the `epub` crate
+    /// builds NCX nav-point content with `PathBuf::join`, producing `\`
+    /// separators, while spine/NAV hrefs use `/`. TOC items and reader
+    /// chapter hrefs must use the same spelling for active-chapter matching
+    /// and chapter navigation.
     fn split_href_and_anchor(href: &str) -> (String, Option<String>) {
+        let href = href.replace('\\', "/");
         if let Some(hash_pos) = href.find('#') {
             let path = href[..hash_pos].to_string();
             let anchor = href[hash_pos + 1..].to_string();
             (path, Some(anchor))
         } else {
-            (href.to_string(), None)
+            (href, None)
         }
     }
 
@@ -250,6 +257,28 @@ mod tests {
             content: PathBuf::from(content),
             children,
             play_order: Some(0),
+        }
+    }
+
+    #[test]
+    fn test_convert_navpoint_normalizes_backslash_separators() {
+        // On Windows the epub crate joins NCX content paths with `\`.
+        let navpoints = vec![create_test_navpoint(
+            "Chapter 1",
+            r"OEBPS\ch1.xhtml#section",
+            vec![],
+        )];
+
+        let toc_items = TocParser::convert_navpoints_to_toc_items(&navpoints);
+
+        match &toc_items[0] {
+            TocItem::Chapter {
+                href, anchor, ..
+            } => {
+                assert_eq!(href, "OEBPS/ch1.xhtml");
+                assert_eq!(anchor, &Some("section".to_string()));
+            }
+            _ => panic!("Expected Chapter"),
         }
     }
 
