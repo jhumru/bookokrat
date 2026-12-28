@@ -1664,7 +1664,13 @@ mod tests {
 
         assert_eq!(
             manager.listed_path("elsewhere/novel.epub", absolute.to_str()),
-            Some(format!("{spelling}/novel.epub"))
+            Some(
+                Path::new(&spelling)
+                    .join("novel.epub")
+                    .to_str()
+                    .unwrap()
+                    .to_string()
+            )
         );
         assert_eq!(manager.listed_path("elsewhere/novel.epub", None), None);
     }

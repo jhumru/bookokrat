@@ -177,8 +177,19 @@ mod tests {
             "hello clipboard",
         )
         .unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        let contents = std::fs::read_to_string(&out).unwrap();
+        // PowerShell startup can take a couple of seconds on a cold CI runner.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let contents = loop {
+            if let Ok(contents) = std::fs::read_to_string(&out) {
+                break contents;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "PowerShell child did not write {} in time",
+                out.display()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
         assert_eq!(contents, "hello clipboard");
     }
 }

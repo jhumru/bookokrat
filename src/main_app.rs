@@ -10076,7 +10076,15 @@ mod tests {
         impl Shelf {
             fn new() -> Self {
                 let dir = tempfile::TempDir::new().unwrap();
-                let root = dir.path().canonicalize().unwrap();
+                // Tests spell folders as "<dir>/." (e.g. to exercise alias
+                // paths). Windows canonicalize() returns a verbatim "\\?\"
+                // path where '/' is not a separator, so strip the prefix.
+                let canonical = dir.path().canonicalize().unwrap();
+                let canonical_str = canonical.to_string_lossy();
+                let root = match canonical_str.strip_prefix(r"\\?\") {
+                    Some(plain) if !plain.starts_with(r"UNC\") => PathBuf::from(plain),
+                    _ => canonical,
+                };
                 let shelf = Self {
                     lib: root.join("lib"),
                     store: LibraryStore::rooted_at(&root.join("store")),
