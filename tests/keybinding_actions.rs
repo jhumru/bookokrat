@@ -26,7 +26,7 @@ fn create_app() -> (App, TempDir) {
     let comments_dir = TempDir::new().expect("temp dir");
     let app = App::new_with_config_and_settings(
         Some("tests/testdata"),
-        Some("/dev/null"),
+        None,
         false,
         Some(comments_dir.path()),
         None,

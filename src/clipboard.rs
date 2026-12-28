@@ -134,6 +134,7 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn run_command_does_not_block_on_forking_child() {
         // Simulates xclip behavior: read stdin, fork a long-lived daemon, parent exits.
@@ -148,6 +149,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn run_command_delivers_stdin_data() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -155,6 +157,27 @@ mod tests {
         let script = format!("cat > '{}'", out.display());
         run_command("sh", &["-c", &script], "hello clipboard").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(200));
+        let contents = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(contents, "hello clipboard");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn run_command_delivers_stdin_data_windows() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let out = dir.path().join("out.txt");
+        let escaped = out.display().to_string().replace('\'', "''");
+        let script = format!(
+            "[Console]::In.ReadToEnd() | Set-Content -NoNewline -LiteralPath '{escaped}'"
+        );
+        let encoded = crate::platform::encode_powershell_command(&script);
+        run_command(
+            "powershell.exe",
+            &["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded],
+            "hello clipboard",
+        )
+        .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
         let contents = std::fs::read_to_string(&out).unwrap();
         assert_eq!(contents, "hello clipboard");
     }

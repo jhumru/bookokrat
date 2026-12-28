@@ -496,7 +496,7 @@ fn test_annotation_peek_keyboard_flow() {
     let comments_dir = TempDir::new().unwrap();
     let mut app = App::new_with_config_and_settings(
         Some(dir.path().to_str().unwrap()),
-        Some("/dev/null"),
+        None,
         false,
         Some(comments_dir.path()),
         None,
@@ -619,7 +619,7 @@ fn create_test_app_isolated() -> (App, TempDir) {
     let comments_dir = TempDir::new().expect("Failed to create temp comments dir");
     let mut app = App::new_with_config_and_settings(
         Some("tests/testdata"),
-        Some("/dev/null"),
+        None,
         false,
         Some(comments_dir.path()),
         None,
@@ -1694,7 +1694,7 @@ fn test_dual_column_page_grid_svg() {
     let comments_dir = TempDir::new().expect("temp comments dir");
     let mut app = App::new_with_config_and_settings(
         Some(book_dir.path().to_str().unwrap()),
-        Some("/dev/null"),
+        None,
         false,
         Some(comments_dir.path()),
         None,
@@ -6870,7 +6870,7 @@ fn test_image_adaptive_viewport_height_svg() {
     let image_cache_dir = TempDir::new().expect("Failed to create temp image cache dir");
     let mut app = App::new_with_config(
         Some(temp_dir.path().to_str().unwrap()),
-        Some("/dev/null"),
+        None,
         false,
         Some(comments_dir.path()),
         Some(image_cache_dir.path().to_path_buf()),
@@ -7476,7 +7476,7 @@ fn test_div_with_inline_content_svg() {
     let comments_dir = TempDir::new().expect("Failed to create temp comments dir");
     let mut app = App::new_with_config(
         Some(temp_dir.path().to_str().unwrap()),
-        Some("/dev/null"),
+        None,
         false,
         Some(comments_dir.path()),
         None,
@@ -8480,7 +8480,6 @@ fn test_keybinding_errors_popup_svg() {
     );
 }
 
-#[cfg(unix)]
 #[cfg(feature = "pdf")]
 #[test]
 #[serial]
@@ -8529,10 +8528,13 @@ fn test_lookup_popup_svg() {
     // The selected text lands inside single quotes of a no-op, so the popup
     // body only ever shows the fixed printf output.
     app.update_settings(|settings| {
-        settings.lookup_command = Some(
+        settings.lookup_command = Some(if cfg!(windows) {
+            "$null = '{}'; Write-Output 'noun: classical placeholder text, in use since the 1500s'"
+                .to_string()
+        } else {
             "true '{}' ; printf 'noun: classical placeholder text, in use since the 1500s'"
-                .to_string(),
-        );
+                .to_string()
+        });
     });
 
     app.press_key(crossterm::event::KeyCode::Char(' '));
@@ -8592,7 +8594,7 @@ impl DualPaging {
         .unwrap();
         let mut app = App::new_with_config_and_settings(
             Some(books.path().to_str().unwrap()),
-            Some("/dev/null"),
+            None,
             false,
             Some(comments.path()),
             None,

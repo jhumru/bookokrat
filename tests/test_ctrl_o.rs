@@ -13,7 +13,7 @@ fn test_ctrl_o_opens_system_viewer_when_epub_loaded() {
     // Create app with mock executor
     let mut app = App::new_with_mock_system_executor(
         Some("tests/testdata"),
-        Some("/dev/null"),
+        None,
         false,
         mock_executor,
         None,
@@ -57,7 +57,7 @@ fn test_ctrl_o_works_without_epub_loaded() {
     // Create app with mock executor
     let mut app = App::new_with_mock_system_executor(
         Some("tests/testdata"),
-        Some("/dev/null"),
+        None,
         false,
         mock_executor,
         None,
@@ -95,7 +95,7 @@ fn test_ctrl_o_handles_no_epub_gracefully() {
     // Create app with mock executor
     let mut app = App::new_with_mock_system_executor(
         Some("tests/testdata"),
-        Some("/dev/null"),
+        None,
         false,
         mock_executor,
         None,

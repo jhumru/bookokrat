@@ -1,0 +1,22 @@
+# Keep line endings LF on every platform (SVG snapshot goldens are compared
+# byte-for-byte by the test suite).
+* text=auto eol=lf
+
+# Binary assets: never convert line endings or diff as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.epub binary
+*.gz binary
+*.djvu binary
+*.mp4 binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# CP437-encoded ANSI art (contains raw control characters).
+readme.ans -text
