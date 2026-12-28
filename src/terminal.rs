@@ -361,9 +361,9 @@ fn picker_protocol_for_graphics(protocol: GraphicsProtocol) -> ProtocolType {
 fn forced_protocol_for_kind(kind: &TerminalKind, env: &TerminalEnv) -> Option<GraphicsProtocol> {
     match kind {
         TerminalKind::Kitty | TerminalKind::Ghostty => Some(GraphicsProtocol::Kitty),
-        TerminalKind::Konsole | TerminalKind::WezTerm | TerminalKind::Warp => {
-            Some(GraphicsProtocol::Iterm2)
-        }
+        TerminalKind::Konsole | TerminalKind::Warp => Some(GraphicsProtocol::Iterm2),
+        TerminalKind::WezTerm => inline_images_supported_by_env(env)
+            .then_some(GraphicsProtocol::Iterm2),
         TerminalKind::ITerm => {
             if iterm_supports_kitty(env) {
                 Some(GraphicsProtocol::Kitty)
@@ -373,7 +373,9 @@ fn forced_protocol_for_kind(kind: &TerminalKind, env: &TerminalEnv) -> Option<Gr
         }
         TerminalKind::Other(name) => {
             let name = name.to_ascii_lowercase();
-            if name.contains("wezterm") || name.contains("konsole") || name.contains("warp") {
+            if name.contains("wezterm") {
+                inline_images_supported_by_env(env).then_some(GraphicsProtocol::Iterm2)
+            } else if name.contains("konsole") || name.contains("warp") {
                 Some(GraphicsProtocol::Iterm2)
             } else if name.contains("kitty") || name.contains("ghostty") {
                 Some(GraphicsProtocol::Kitty)
@@ -392,13 +394,42 @@ fn forced_protocol_for_kind(kind: &TerminalKind, env: &TerminalEnv) -> Option<Gr
 }
 
 fn supports_true_color_env(env: &TerminalEnv) -> bool {
-    env.colorterm == "truecolor"
+    // Windows Terminal supports 24-bit SGR colour but sets neither COLORTERM
+    // nor TERM by default.
+    env.windows_terminal
+        || env.colorterm == "truecolor"
         || env.colorterm == "24bit"
         || env.term.contains("truecolor")
         || env.term.contains("24bit")
 }
 
+/// WezTerm on Windows bundles its own ConPTY. Builds before 2025-02-08 ship a
+/// pre-1.22 ConPTY that drops inline image sequences (iTerm2, Sixel and Kitty
+/// alike), so images cannot display there regardless of protocol. WezTerm
+/// version strings look like `20240203-110809-5046fc22`.
+fn wezterm_version_supports_inline_images(version: &str) -> bool {
+    const FIRST_GOOD_BUILD: u32 = 20250208;
+    version
+        .split('-')
+        .next()
+        .and_then(|date| date.parse::<u32>().ok())
+        .is_some_and(|date| date >= FIRST_GOOD_BUILD)
+}
+
+/// Whether this terminal environment can display inline images at all.
+fn inline_images_supported_by_env(env: &TerminalEnv) -> bool {
+    let is_wezterm = env.term_program == "wezterm" || env.wezterm_executable;
+    if cfg!(windows) && is_wezterm {
+        wezterm_version_supports_inline_images(&env.term_program_version)
+    } else {
+        true
+    }
+}
+
 fn supports_graphics_from_env(env: &TerminalEnv) -> bool {
+    if !inline_images_supported_by_env(env) {
+        return false;
+    }
     if env.kitty_window || env.kitty_pid || env.iterm_session || env.wezterm_executable {
         return true;
     }
@@ -430,8 +461,9 @@ fn supports_graphics_from_env(env: &TerminalEnv) -> bool {
 fn guess_protocol_from_env(env: &TerminalEnv, kind: &TerminalKind) -> Option<GraphicsProtocol> {
     match kind {
         TerminalKind::Kitty | TerminalKind::Ghostty => Some(GraphicsProtocol::Kitty),
-        TerminalKind::Konsole | TerminalKind::WezTerm | TerminalKind::Warp => {
-            Some(GraphicsProtocol::Iterm2)
+        TerminalKind::Konsole | TerminalKind::Warp => Some(GraphicsProtocol::Iterm2),
+        TerminalKind::WezTerm => {
+            inline_images_supported_by_env(env).then_some(GraphicsProtocol::Iterm2)
         }
         TerminalKind::ITerm => {
             if iterm_supports_kitty(env) {
@@ -569,7 +601,15 @@ pub fn choose_epub_protocol(picker: &Picker, caps: &TerminalCapabilities) -> Pro
         TerminalKind::Warp | TerminalKind::Konsole => ProtocolType::Iterm2,
         TerminalKind::ITerm => ProtocolType::Sixel,
         TerminalKind::Kitty | TerminalKind::Ghostty => ProtocolType::Kitty,
-        TerminalKind::WezTerm => ProtocolType::Iterm2,
+        TerminalKind::WezTerm => {
+            if inline_images_supported_by_env(&caps.env) {
+                ProtocolType::Iterm2
+            } else {
+                // Old WezTerm on Windows cannot display inline images; the
+                // halfblock mosaic still works for EPUB illustrations.
+                ProtocolType::Halfblocks
+            }
+        }
         _ => {
             let has_kitty = picker
                 .capabilities()
@@ -607,6 +647,14 @@ fn derive_pdf_capabilities(
         supported = false;
         blocked_reason = Some(
             "PDF requires a graphics protocol (Kitty, iTerm2, or Sixel); the current protocol cannot display PDF pages"
+                .to_string(),
+        );
+    }
+
+    if caps.kind == TerminalKind::WezTerm && !inline_images_supported_by_env(&caps.env) {
+        supported = false;
+        blocked_reason = Some(
+            "WezTerm builds on Windows before 2025-02 cannot display inline images (their bundled ConPTY drops them). Update WezTerm or use Windows Terminal."
                 .to_string(),
         );
     }
@@ -908,6 +956,62 @@ mod underline_color_tests {
     }
 
     #[test]
+    fn wezterm_version_gate_for_windows_inline_images() {
+        assert!(!wezterm_version_supports_inline_images(
+            "20240203-110809-5046fc22"
+        ));
+        assert!(!wezterm_version_supports_inline_images(""));
+        assert!(!wezterm_version_supports_inline_images("nightly"));
+        assert!(wezterm_version_supports_inline_images(
+            "20250208-160106-00000000"
+        ));
+        assert!(wezterm_version_supports_inline_images(
+            "20261120-094646-630ba680"
+        ));
+    }
+
+    #[test]
+    fn windows_terminal_implies_truecolor() {
+        let mut env = env_with_term_program("");
+        env.colorterm.clear();
+        env.term.clear();
+        assert!(!supports_true_color_env(&env));
+        env.windows_terminal = true;
+        assert!(supports_true_color_env(&env));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn old_wezterm_on_windows_degrades_to_halfblocks_and_blocks_pdf() {
+        let mut env = env_with_term_program("wezterm");
+        env.term_program_version = "20240203-110809-5046fc22".to_string();
+        let caps = detect_terminal_from_env(env);
+        assert_eq!(caps.kind, TerminalKind::WezTerm);
+        assert_eq!(caps.protocol, None);
+        assert!(!caps.supports_graphics);
+        assert!(!caps.pdf.supported);
+        assert!(
+            caps.pdf
+                .blocked_reason
+                .as_deref()
+                .is_some_and(|r| r.contains("WezTerm")),
+            "blocked reason should mention WezTerm: {:?}",
+            caps.pdf.blocked_reason
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recent_wezterm_on_windows_keeps_iterm2_graphics() {
+        let mut env = env_with_term_program("wezterm");
+        env.term_program_version = "20261120-094646-630ba680".to_string();
+        let caps = detect_terminal_from_env(env);
+        assert_eq!(caps.protocol, Some(GraphicsProtocol::Iterm2));
+        assert!(caps.supports_graphics);
+        assert!(caps.pdf.supported);
+    }
+
+    #[test]
     fn pdf_allowed_on_graphics_protocols() {
         for protocol in [
             GraphicsProtocol::Kitty,
@@ -940,6 +1044,7 @@ mod underline_color_tests {
     fn explicit_terminal_markers_win_over_inherited_wt_session() {
         let mut env = env_with_term_program("wezterm");
         env.windows_terminal = true;
+        env.term_program_version = "20261120-094646-630ba680".to_string();
         assert_eq!(detect_kind(&env), TerminalKind::WezTerm);
         assert_eq!(
             detect_terminal_from_env(env).protocol,
