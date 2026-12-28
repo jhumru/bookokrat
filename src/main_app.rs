@@ -9222,8 +9222,10 @@ mod tests {
             },
         )
         .unwrap();
-        let book_a_abs = std::fs::canonicalize(&book_a_path).unwrap();
-        let book_b_abs = std::fs::canonicalize(&book_b_path).unwrap();
+        let book_a_abs =
+            crate::library::plain_spelling(&std::fs::canonicalize(&book_a_path).unwrap());
+        let book_b_abs =
+            crate::library::plain_spelling(&std::fs::canonicalize(&book_b_path).unwrap());
 
         let libraries_dir = dir.path().join("libraries");
         let home_lib_dir = libraries_dir.join("home_lib");
