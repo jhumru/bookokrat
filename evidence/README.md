@@ -55,3 +55,31 @@ lookup/SyncTeX hints and the CI `tools/` smoke step).
 Not captured as an image: `space c` on Windows Terminal copied the whole chapter to the Windows
 clipboard (`Get-Clipboard` after exit: 12 814 chars starting `CHAPTER 2: THE ALGORITHM`); `space
 s` → Integrations popup, `esc`, `j/k` etc. all worked in the same session.
+
+## Phase 4 — Windows VHS runner (headless ConPTY + CVT)
+
+`vhs_tests/win/` runs the `vhs_tests/tapes/` corpus headlessly: the app runs inside a pseudo
+console (bundled WezTerm `conpty.dll`/`OpenConsole.exe` 1.22, because the in-box ConPTY strips
+Sixel), its output feeds the CVT terminal emulator and each `screenshot` renders the emulated
+cells + images (Consolas 18 px, geometric box/block glyphs) to PNG. See `vhs_tests/win/README.md`.
+
+* 123 Windows goldens for 12 tapes live in `vhs_tests/golden/win/`; they were blessed on
+  `windows-latest` with the CI-built package via a `workflow_dispatch` run with `bless_vhs=true`
+  ([52288571176](https://github.com/jhumru/bookokrat/actions/runs/52288571176)) and the normal
+  Windows workflow now compares against them on every push.
+* Tapes that are kitty/wezterm-only or need local-only fixtures are skipped with a note; the three
+  `demo_*` tapes run (no screenshots). Additive `@win` lines supply pixel coordinates for the
+  fixed 160×45 / 10×20 px geometry in `pdf_links.tape` and `pdf_mouse_gestures.tape`, and a
+  PowerShell helper (`synctex_forward.ps1`) sends forward-search requests over the named pipe in
+  `pdf_synctex.tape`.
+* Cross-machine check: the same runner on `MUNSHIJI` (with the `a0e2ae8` package) was compared
+  against the CI-blessed goldens — 10 of the 12 screenshot tapes pass pixel-for-pixel (RMSE within
+  the 2% threshold), including mouse drags/clicks, comments, marks, SyncTeX jumps, reload and
+  password flows. `pdf_render_stress` has 2 timing-sensitive shots (`dual_pan_enhance`,
+  `farjump_zoom_race`) where the slow test box captured an intermediate blank-page frame before
+  the Sixel re-render finished; CI (the golden source) captures the settled rendered page.
+* Bug found by the runner and fixed in `src/pdf/converter.rs`: jumping to a page that had already
+  been Sixel-pre-encoded as a neighbour left the UI stuck on the previous page (converter skipped
+  re-sending the frame for the predicted viewport while the UI waited for a frame before
+  redrawing). `NavigateTo` now clears the pre-encode records for the target page on non-Kitty
+  protocols.

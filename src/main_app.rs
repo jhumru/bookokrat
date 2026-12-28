@@ -4846,6 +4846,23 @@ impl App {
                 draw_closure_elapsed.as_millis()
             );
         }
+        // Render-state marker (log diagnostics + headless VHS runner): a drawn
+        // frame is either settled, or still waiting for a PDF page/viewport
+        // render to arrive.
+        #[cfg(feature = "pdf")]
+        {
+            if self.pdf_waiting_for_page.is_some() || self.pdf_waiting_for_viewport {
+                log::debug!(
+                    "render state: waiting (page={:?}, viewport={})",
+                    self.pdf_waiting_for_page,
+                    self.pdf_waiting_for_viewport
+                );
+            } else {
+                log::debug!("render state: idle");
+            }
+        }
+        #[cfg(not(feature = "pdf"))]
+        log::debug!("render state: idle");
     }
 
     /// The terminal was cleared, so Sixel strips previously drawn are gone.
@@ -8799,6 +8816,8 @@ where
     let mut last_tick = std::time::Instant::now();
     let mut fps_counter = FPSCounter::new();
     let mut first_render = true; // Ensure we always render at least once on startup
+    #[cfg(feature = "pdf")]
+    let mut last_render_waiting = false;
     if let Ok(area) = terminal.size() {
         app.terminal_size = area.into();
     }
@@ -9139,6 +9158,22 @@ where
         // sent the viewport update needed by the converter.
         #[cfg(feature = "pdf")]
         app.update_non_kitty_viewport();
+
+        // Log transitions into the "waiting for a PDF page/viewport render"
+        // state so the headless VHS runner knows a drawn frame is not final
+        // even when no frame is emitted while the renderer is busy.
+        #[cfg(feature = "pdf")]
+        {
+            let waiting = app.pdf_waiting_for_page.is_some() || app.pdf_waiting_for_viewport;
+            if waiting && !last_render_waiting {
+                log::debug!(
+                    "render state: waiting (page={:?}, viewport={})",
+                    app.pdf_waiting_for_page,
+                    app.pdf_waiting_for_viewport
+                );
+            }
+            last_render_waiting = waiting;
+        }
 
         // For non-Kitty PDF: suppress redraw while waiting for page/viewport to be converted.
         // This prevents flicker and wasted CPU drawing incomplete state.

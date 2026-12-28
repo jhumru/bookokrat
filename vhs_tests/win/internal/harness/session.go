@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,6 +44,87 @@ type Session struct {
 	exited    atomic.Bool
 	rawMu     sync.Mutex
 	rawFile   *os.File
+
+	// bookokrat app log tailing: "render state: idle|waiting" markers tell us
+	// whether a drawn frame is settled or still waiting for a PDF render.
+	logPath    string
+	logOffset  int64
+	logPartial []byte
+	logIdle    bool
+}
+
+// defaultAppLogPath returns bookokrat's log file for the current platform.
+func defaultAppLogPath() string {
+	if p := os.Getenv("VHS_APP_LOG"); p != "" {
+		return p
+	}
+	switch runtime.GOOS {
+	case "windows":
+		if base := os.Getenv("LOCALAPPDATA"); base != "" {
+			return filepath.Join(base, "bookokrat", "bookokrat.log")
+		}
+	case "darwin":
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, "Library", "Caches", "bookokrat", "bookokrat.log")
+		}
+	default:
+		if base := os.Getenv("XDG_CACHE_HOME"); base != "" {
+			return filepath.Join(base, "bookokrat", "bookokrat.log")
+		}
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, ".cache", "bookokrat", "bookokrat.log")
+		}
+	}
+	return ""
+}
+
+// refreshRenderState tails new bytes of the app log and updates logIdle from
+// the latest "render state:" marker emitted by the app's draw().
+func (s *Session) refreshRenderState() {
+	if s.logPath == "" {
+		return
+	}
+	fi, err := os.Stat(s.logPath)
+	if err != nil {
+		return
+	}
+	size := fi.Size()
+	if size < s.logOffset {
+		// Log was truncated / rotated: start over from the beginning.
+		s.logOffset = 0
+		s.logPartial = nil
+	}
+	if size == s.logOffset {
+		return
+	}
+	f, err := os.Open(s.logPath)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if _, err := f.Seek(s.logOffset, io.SeekStart); err != nil {
+		return
+	}
+	data, err := io.ReadAll(f)
+	if err != nil || len(data) == 0 {
+		return
+	}
+	s.logOffset += int64(len(data))
+	buf := append(s.logPartial, data...)
+	lastNL := strings.LastIndexByte(string(buf), '\n')
+	if lastNL < 0 {
+		s.logPartial = buf
+		return
+	}
+	for _, line := range strings.Split(string(buf[:lastNL]), "\n") {
+		switch {
+		case strings.Contains(line, "render state: idle"):
+			s.logIdle = true
+		case strings.Contains(line, "render state: waiting"):
+			s.logIdle = false
+		}
+	}
+	s.logPartial = append(s.logPartial[:0], buf[lastNL+1:]...)
 }
 
 var inheritedEnvDrops = map[string]bool{
@@ -92,6 +175,16 @@ func StartSession(cfg SessionConfig) (*Session, error) {
 	cmd := exec.Command(cfg.Binary, cfg.Args...)
 	cmd.Dir = cfg.WorkDir
 	cmd.Env = buildEnv(cfg.Env)
+
+	// Start tailing the app log from its current end before the app runs.
+	logPath := defaultAppLogPath()
+	var logOffset int64
+	if logPath != "" {
+		if fi, err := os.Stat(logPath); err == nil {
+			logOffset = fi.Size()
+		}
+	}
+
 	if err := pty.Start(cmd); err != nil {
 		_ = pty.Close()
 		return nil, fmt.Errorf("start %s: %w", cfg.Binary, err)
@@ -111,6 +204,10 @@ func StartSession(cfg SessionConfig) (*Session, error) {
 			s.rawFile = f
 		}
 	}
+
+	s.logPath = logPath
+	s.logOffset = logOffset
+	s.logIdle = true
 
 	s.term = cvt.NewSafeEmulator(cfg.Cols, cfg.Rows)
 	s.term.SetCellSize(cfg.CellW, cfg.CellH)
@@ -256,14 +353,16 @@ func (s *Session) VisibleText() string {
 }
 
 // WaitSettled waits until the screen has content, no "[ LOADING ]" badge
-// (PDF pages still rasterising) is visible, and no output has arrived for
-// quiet. It gives up after max.
+// (PDF pages still rasterising) is visible, the app's latest drawn frame is
+// settled ("render state: idle" in its log - i.e. no PDF page/viewport render
+// pending), and no output has arrived for quiet. It gives up after max.
 func (s *Session) WaitSettled(quiet, max time.Duration) {
 	start := time.Now()
 	for {
 		if s.exited.Load() {
 			return
 		}
+		s.refreshRenderState()
 		last := s.lastRead.Load()
 		quietFor := time.Duration(0)
 		if last != 0 {
@@ -273,7 +372,7 @@ func (s *Session) WaitSettled(quiet, max time.Duration) {
 			txt := s.VisibleText()
 			ne := strings.TrimSpace(txt) != ""
 			loading := strings.Contains(txt, "[ LOADING")
-			if ne && !loading {
+			if ne && !loading && s.logIdle {
 				return
 			}
 		}

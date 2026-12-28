@@ -585,6 +585,35 @@ package + smoke test, artifact upload. macOS host full `cargo test --locked` als
   `conpty.dll` + `OpenConsole.exe` (1.22.2502.04002) next to the harness fixes it — bookokrat's
   probe detects Sixel and 54 strips arrive as 54 `ImagePlacement`s in CVT. `internal/conpty` loads
   `conpty.dll` from `$VHS_CONPTY_DLL` or beside the executable, falling back to kernel32 ConPTY.
+* **Phase 4 — Windows VHS runner (implemented, `vhs_tests/win/`):**
+  * `cmd/vhs-win` + `internal/harness`: full `.tape` DSL (keys/type/rapid/repeat/ctrl/esc/
+    return/tab/shift_tab, shell via Git Bash, mouse cells & px incl. drag/double/triple/wheel,
+    resize, wait, desc/screenshot, pdf/file/nofile/appenv/terminal/window, `@win` conditional
+    lines); headless ConPTY session (bundled `conpty.dll` 1.22 from WezTerm); CVT screen capture;
+    PNG renderer (Consolas 18px, geometric box-drawing/block glyphs, Sixel/Kitty images above
+    the text layer, cursor); RMSE compare (default threshold 0.02) + diff images; HTML report;
+    `--update`, `--list`, `--raw`, `--env`, `--input-grace`.
+  * Settling heuristics replace macOS window sleeps: waits for first content, quiet output,
+    and no visible `[ LOADING ]` badge (cells covered by Sixel don't count); waits for a
+    reaction to unacknowledged input / successful shell activity (slow PDF decrypt/load).
+  * Geometry 160×45 cells at 10×20 px (cell size reported to the app via CVT's CSI 16 t reply,
+    so Sixel strips are 1:1 with cells). 17 tapes pass end-to-end on `MUNSHIJI` (12 with
+    screenshots + 3 demos with 0 shots; kitty/wezterm-restricted tapes and docsite fixtures not
+    in the repo are skipped).
+  * Additive `@win …` lines added to `pdf_links.tape`, `pdf_mouse_gestures.tape` (pixel coords
+    for the 160×45 geometry) and `pdf_synctex.tape` (`synctex_forward.ps1` over the named pipe).
+  * **bookokrat bug found & fixed:** on Sixel, jumping (SyncTeX forward) to a page that had
+    already been pre-encoded as a neighbour with the predicted top-of-page viewport left the UI
+    stuck on the previous page: the converter skipped re-sending (`sent_for_viewport` /
+    `last_viewport_by_page` matched) while the UI suppressed redraws waiting for a frame.
+    `NavigateTo` now clears those records for the target page on non-Kitty protocols, so
+    navigation always yields a fresh frame.
+  * Windows goldens: 123 PNGs (12 tapes) blessed on `windows-latest` via workflow_dispatch
+    `bless_vhs=true` (run [52288571176](https://github.com/jhumru/bookokrat/actions/runs/52288571176))
+    and committed under `vhs_tests/golden/win/` (`.gitignore` exception; macOS goldens stay in
+    their separate snapshots repo). Windows CI job builds the runner with Go, fetches the WezTerm
+    ConPTY bundle, runs the tapes (auto when goldens exist, or with `--update` + artifact upload
+    for `bless_vhs=true`) and uploads the report.
 
 ### Open findings / next
 
@@ -592,6 +621,6 @@ package + smoke test, artifact upload. macOS host full `cargo test --locked` als
   handled by the version gate above (EPUB half-blocks, PDF blocked with notice). Terminal matrix:
   Windows Terminal 1.22+ (Sixel) is the Windows graphics default; WezTerm nightly/newer = iTerm2;
   legacy conhost = text/EPUB half-blocks.
-* Phase 4 remaining: turn the spike into the Windows VHS runner (tape DSL coverage, CVT → PNG
-  renderer with bundled font, image compare, additive `@win…` tape lines, Windows goldens,
-  CI job downloading/extracting `conpty.dll`+`OpenConsole.exe` from a WezTerm release).
+* Remaining verification: real-terminal mouse-driven flows (TOC clicks, drag selection) on
+  Windows Terminal, lookup/SyncTeX editor launch in real PowerShell, DJVU real-terminal render,
+  cross-machine stability of CI goldens (box compare), rest of `FEATURE_PARITY.md` R rows.

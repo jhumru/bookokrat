@@ -17,15 +17,18 @@ Terminal 1.25 / WezTerm stable) with screenshot · `M` = manual check.
 
 * `T`/`C` covered across the suite: full `cargo test --locked` on `windows-latest` (695+ lib tests, keybinding
   tests, SVG snapshots, doc tests) plus release build, package/smoke and `tools/` scripts smoke.
+* `V` (Windows VHS runner, `vhs_tests/win/`): headless ConPTY (bundled WezTerm `conpty.dll` 1.22) + CVT
+  emulator + PNG renderer, full tape DSL + additive `@win` lines; 12 screenshot tapes (123 goldens, blessed on
+  `windows-latest` in run 52288571176) cover PDF rendering/navigation/comments/marks/links/mouse/scroll/password/
+  reload/SyncTeX, normal-mode and EPUB demo flows. Kitty/WezTerm-only tapes are skipped by design.
 * `R` verified on real terminals so far: EPUB reading/zen/help/search/active TOC, EPUB SVG images via Sixel and
   `--no-images` placeholder, piped stdin, PDF Sixel rendering, visual selection + comment save, normal mode,
   dual page, goto page, themed/invert/zoom/enhance, encrypted PDF prompt/unlock, `--watch` reload on NTFS,
-  SyncTeX forward search over the named pipe, clipboard copy (`Space+c`), settings popup Integrations tab,
-  WezTerm stable graceful degradation (half-block EPUB images, PDF blocked notice) and WezTerm nightly iTerm2
-  PDF rendering.
-* Not yet verified / remaining: Windows VHS runner + goldens (`V`, Phase 4 — S0.4 spike passes: ConPTY + CVT
-  with bundled `conpty.dll`/`OpenConsole.exe` 1.22 delivers Sixel as decoded `ImagePlacement`s), mouse-driven
-  selection/click flows on Windows, `lookup_command` and SyncTeX editor launching in real PowerShell
+  SyncTeX forward search over the named pipe (incl. repeat jumps after the NavigateTo re-render fix),
+  clipboard copy (`Space+c`), settings popup Integrations tab, WezTerm stable graceful degradation (half-block
+  EPUB images, PDF blocked notice) and WezTerm nightly iTerm2 PDF rendering.
+* Not yet verified / remaining: mouse-driven flows on the real Windows Terminal desktop (drag/click covered
+  headlessly via `@win` pixel coords in VHS), `lookup_command` and SyncTeX editor launching in real PowerShell
   (unit/snapshot covered), DJVU real-terminal render, remaining `R`-marked rows above.
 
 ---
