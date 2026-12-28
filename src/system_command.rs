@@ -35,13 +35,11 @@ impl SystemCommandExecutor for RealSystemCommandExecutor {
         let result = if cfg!(target_os = "macos") {
             self.open_with_macos_epub_reader(absolute_path_str.as_ref(), chapter)
                 .or_else(|_| Command::new("open").arg(absolute_path_str.as_ref()).spawn())
+                .map(|_| ())
         } else if cfg!(target_os = "windows") {
             self.open_with_windows_epub_reader(absolute_path_str.as_ref(), chapter)
-                .or_else(|_| {
-                    Command::new("cmd")
-                        .args(["/C", "start", "", absolute_path_str.as_ref()])
-                        .spawn()
-                })
+                .map(|_| ())
+                .or_else(|_| open::that_detached(&absolute_path))
         } else {
             self.open_with_linux_epub_reader(absolute_path_str.as_ref(), chapter)
                 .or_else(|_| {
@@ -49,6 +47,7 @@ impl SystemCommandExecutor for RealSystemCommandExecutor {
                         .arg(absolute_path_str.as_ref())
                         .spawn()
                 })
+                .map(|_| ())
         };
 
         match result {
@@ -62,10 +61,13 @@ impl SystemCommandExecutor for RealSystemCommandExecutor {
     }
 
     fn open_url(&self, url: &str) -> Result<(), String> {
+        if cfg!(target_os = "windows") {
+            // ShellExecuteW via `open`: no cmd.exe parsing, so '&', '%' and
+            // friends in query strings reach the browser untouched.
+            return open::that_detached(url).map_err(|e| format!("Failed to open URL: {e}"));
+        }
         let (command, args) = if cfg!(target_os = "macos") {
             ("open", vec![url])
-        } else if cfg!(target_os = "windows") {
-            ("cmd", vec!["/C", "start", "", url])
         } else {
             // Linux and other Unix-like systems
             ("xdg-open", vec![url])
