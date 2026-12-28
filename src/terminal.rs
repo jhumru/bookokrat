@@ -633,9 +633,13 @@ fn derive_pdf_capabilities(
         blocked_reason = Some(NO_IMAGES_PDF_MESSAGE.to_string());
     }
 
+    // PDF overlays (selection, highlights, comments) are baked into the
+    // rendered page tiles for every non-Kitty graphics protocol, Sixel included.
     let supports_comments = matches!(
         caps.protocol,
-        Some(GraphicsProtocol::Kitty) | Some(GraphicsProtocol::Iterm2)
+        Some(GraphicsProtocol::Kitty)
+            | Some(GraphicsProtocol::Iterm2)
+            | Some(GraphicsProtocol::Sixel)
     );
     let supports_scroll_mode = matches!(caps.protocol, Some(GraphicsProtocol::Kitty))
         && caps.kind != TerminalKind::ITerm
@@ -891,6 +895,19 @@ mod underline_color_tests {
     }
 
     #[test]
+    fn pdf_comments_are_supported_on_sixel() {
+        let mut caps = detect_terminal_from_env(env_with_term_program(""));
+        caps.protocol = Some(GraphicsProtocol::Sixel);
+        caps.supports_graphics = true;
+        refresh_pdf_capabilities(&mut caps);
+        assert!(caps.pdf.supported);
+        assert!(
+            caps.pdf.supports_comments,
+            "Sixel bakes overlays into tiles like iTerm2, so PDF comments work"
+        );
+    }
+
+    #[test]
     fn pdf_allowed_on_graphics_protocols() {
         for protocol in [
             GraphicsProtocol::Kitty,
@@ -906,6 +923,32 @@ mod underline_color_tests {
                 "PDF should stay supported on {protocol:?}"
             );
         }
+    }
+
+    #[test]
+    fn windows_terminal_kind_comes_from_wt_session() {
+        let mut env = env_with_term_program("");
+        env.windows_terminal = true;
+        assert_eq!(detect_kind(&env), TerminalKind::WindowsTerminal);
+        let caps = detect_terminal_from_env(env);
+        assert_eq!(caps.kind, TerminalKind::WindowsTerminal);
+        // Graphics support is decided by the console probe, not by env alone.
+        assert_eq!(caps.protocol, None);
+    }
+
+    #[test]
+    fn explicit_terminal_markers_win_over_inherited_wt_session() {
+        let mut env = env_with_term_program("wezterm");
+        env.windows_terminal = true;
+        assert_eq!(detect_kind(&env), TerminalKind::WezTerm);
+        assert_eq!(
+            detect_terminal_from_env(env).protocol,
+            Some(GraphicsProtocol::Iterm2)
+        );
+
+        let mut env = env_with_term_program("vscode");
+        env.windows_terminal = true;
+        assert_eq!(detect_kind(&env), TerminalKind::VsCode);
     }
 
     #[test]

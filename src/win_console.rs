@@ -16,15 +16,16 @@ use windows::Win32::Storage::FileSystem::{
     WriteFile,
 };
 use windows::Win32::System::Console::{
-    GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents, INPUT_RECORD, KEY_EVENT,
-    ReadConsoleInputW, WriteConsoleInputW, CONSOLE_SCREEN_BUFFER_INFO,
+    GetConsoleMode, GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents, INPUT_RECORD,
+    KEY_EVENT, ReadConsoleInputW, SetConsoleMode, WriteConsoleInputW, CONSOLE_MODE,
+    CONSOLE_SCREEN_BUFFER_INFO, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
 };
 use windows::core::PCWSTR;
 
 const QUERIES: &[u8] = b"\x1b[c\x1b[16t\x1b[14t\x1b[5n";
 const DSR_REPLY: &str = "\x1b[0n";
-const PROBE_TIMEOUT: Duration = Duration::from_millis(700);
-const DSR_SETTLE: Duration = Duration::from_millis(30);
+const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
+const DSR_SETTLE: Duration = Duration::from_millis(25);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ConsoleProbe {
@@ -77,8 +78,24 @@ fn probe_uncached() -> io::Result<ConsoleProbe> {
     let hin = open_console("CONIN$")?;
     let hout = open_console("CONOUT$")?;
 
-    unsafe { WriteFile(hout, Some(QUERIES), None, None) }
-        .map_err(|e| io::Error::from_raw_os_error(e.code().0))?;
+    // Make sure the console interprets the query escapes instead of printing
+    // them (legacy conhost before crossterm enables VT output processing).
+    let mut saved_out_mode = CONSOLE_MODE::default();
+    let have_out_mode = unsafe { GetConsoleMode(hout, &mut saved_out_mode) }.is_ok();
+    if have_out_mode && !saved_out_mode.contains(ENABLE_VIRTUAL_TERMINAL_PROCESSING) {
+        let _ = unsafe {
+            SetConsoleMode(hout, saved_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING)
+        };
+    }
+
+    let write_result = unsafe { WriteFile(hout, Some(QUERIES), None, None) }
+        .map_err(|e| io::Error::from_raw_os_error(e.code().0));
+    if let Err(e) = write_result {
+        if have_out_mode {
+            let _ = unsafe { SetConsoleMode(hout, saved_out_mode) };
+        }
+        return Err(e);
+    }
 
     let deadline = Instant::now() + PROBE_TIMEOUT;
     let mut reply = String::new();
@@ -128,6 +145,9 @@ fn probe_uncached() -> io::Result<ConsoleProbe> {
         preserved.push(rec);
     }
 
+    if have_out_mode {
+        let _ = unsafe { SetConsoleMode(hout, saved_out_mode) };
+    }
     if !preserved.is_empty() {
         let mut written = 0u32;
         let _ = unsafe { WriteConsoleInputW(hin, &preserved, &mut written) };

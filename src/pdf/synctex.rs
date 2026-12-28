@@ -1215,6 +1215,9 @@ mod tests {
         let path = synctex_socket_path(Path::new("/home/user/documents/thesis.pdf"));
         let path_str = path.to_string_lossy();
         assert!(path_str.contains("bookokrat-stx-thesis-"));
+        #[cfg(windows)]
+        assert!(path_str.starts_with(r"\\.\pipe\"));
+        #[cfg(not(windows))]
         assert!(path_str.ends_with(".sock"));
     }
 
