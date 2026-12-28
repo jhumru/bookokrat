@@ -810,6 +810,17 @@ impl ConverterEngine {
                 self.clear_distant_decoded(new_page, 20);
                 // Also drop distant pixel buffers to cap memory even if no render happens.
                 self.clear_distant_pixels(new_page, 5);
+                // Non-Kitty display waits for a frame of the new page before it
+                // redraws. If the page was pre-encoded as a neighbour (Sixel
+                // pre-encode records it in sent_for_viewport/last_viewport_by_page
+                // for the predicted top-of-page viewport) and the actual viewport
+                // matches that prediction, UpdateViewport would skip sending a
+                // frame and the UI would stay stuck on the previous page. Forget
+                // the prediction so navigation always yields a fresh frame.
+                if self.picker.protocol_type() != ProtocolType::Kitty {
+                    self.sent_for_viewport.remove(&new_page);
+                    self.last_viewport_by_page.remove(&new_page);
+                }
             }
             ConversionCommand::UpdateViewport(new_viewport) => {
                 if std::env::var("BOOKOKRAT_DEBUG_NONKITTY_DUAL")

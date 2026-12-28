@@ -19,11 +19,13 @@ screenshot initial
 
 # --- Forward search: editor -> PDF -------------------------------------------
 shell S=$(ls "${TMPDIR%/}/"bookokrat-stx-test-comprehensi*.sock | head -1) && printf 'forward 48 1 test_comprehensive.tex\n' | nc -U "$S"
+@win shell powershell -NoProfile -ExecutionPolicy Bypass -File vhs_tests/win/synctex_forward.ps1 48 1 test_comprehensive.tex
 wait 500
 desc Editor sent "forward 48 1" (intro text). Expect: jumped to page 3 ([3/20]) scrolled so the target line is in view. (No flash highlight - forward search scrolls only.)
 screenshot forward_p3
 
 shell S=$(ls "${TMPDIR%/}/"bookokrat-stx-test-comprehensi*.sock | head -1) && printf 'forward 305 1 test_comprehensive.tex\n' | nc -U "$S"
+@win shell powershell -NoProfile -ExecutionPolicy Bypass -File vhs_tests/win/synctex_forward.ps1 305 1 test_comprehensive.tex
 wait 500
 desc Editor sent "forward 305 1". Expect: jumped to page 8 ([8/20]) scrolled to the mapped position.
 screenshot forward_p8

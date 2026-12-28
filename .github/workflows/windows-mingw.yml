@@ -9,6 +9,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      bless_vhs:
+        description: "Run Windows VHS tapes with --update and upload vhs_tests/golden/win (bless goldens on the CI runner)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -118,6 +123,66 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Packaged --help failed: $LASTEXITCODE" }
           & $executable --version
           if ($LASTEXITCODE -ne 0) { throw "Packaged --version failed: $LASTEXITCODE" }
+
+      # ── Windows VHS runner (headless ConPTY + CVT) ───────────────────────
+      - name: Decide whether to run VHS tapes
+        id: vhs
+        shell: pwsh
+        run: |
+          $goldens = Get-ChildItem vhs_tests/golden/win -Recurse -Filter *.png -ErrorAction SilentlyContinue
+          $run = ($goldens | Measure-Object).Count -gt 0 -or "${{ inputs.bless_vhs }}" -eq "true"
+          "run=$($run.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
+      - name: Set up Go (VHS runner)
+        if: steps.vhs.outputs.run == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: vhs_tests/win/go.mod
+          cache-dependency-path: vhs_tests/win/go.sum
+
+      - name: Build Windows VHS runner
+        if: steps.vhs.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          Push-Location vhs_tests/win
+          go build -o vhs-win.exe ./cmd/vhs-win
+          Pop-Location
+
+      # The in-box ConPTY (conhost) strips Sixel/Kitty sequences; WezTerm bundles
+      # a ConPTY >= 1.22 (conpty.dll + OpenConsole.exe) that passes them through.
+      - name: Fetch ConPTY 1.22+ bundle (WezTerm nightly)
+        if: steps.vhs.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "wezterm-nightly.zip"
+          $exp = Join-Path $env:RUNNER_TEMP "wezterm-nightly"
+          Invoke-WebRequest -Uri "https://github.com/wezterm/wezterm/releases/download/nightly/WezTerm-windows-nightly.zip" -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $exp -Force
+          $dll = Get-ChildItem $exp -Recurse -Filter conpty.dll | Select-Object -First 1
+          $open = Get-ChildItem $exp -Recurse -Filter OpenConsole.exe | Select-Object -First 1
+          if (-not $dll -or -not $open) { throw "conpty.dll / OpenConsole.exe not found in WezTerm zip" }
+          Copy-Item $dll.FullName "vhs_tests/win/conpty.dll"
+          Copy-Item $open.FullName "vhs_tests/win/OpenConsole.exe"
+          Write-Output "ConPTY bundle: $($dll.VersionInfo.FileVersion)"
+
+      - name: Run VHS tapes (headless ConPTY + CVT)
+        if: steps.vhs.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          $binary = Join-Path $env:RUNNER_TEMP "bookokrat-smoke\bookokrat.exe"
+          $vhsArgs = @("--project-root", $env:GITHUB_WORKSPACE, "--binary", $binary)
+          if ("${{ inputs.bless_vhs }}" -eq "true") { $vhsArgs += "--update" }
+          & .\vhs_tests\win\vhs-win.exe @vhsArgs
+          if ($LASTEXITCODE -ne 0) { throw "VHS tapes failed: $LASTEXITCODE" }
+
+      - name: Upload VHS report and goldens
+        if: always() && steps.vhs.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookokrat-vhs-report
+          path: |
+            vhs_tests/output/win
+            vhs_tests/golden/win
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

@@ -19,6 +19,7 @@ screenshot initial
 # --- Internal link -> page 3 -------------------------------------------------
 @kitty clickpx 770 725
 @wezterm clickpx 786 836
+@win clickpx 400 380
 wait 500
 desc Clicked "Jump to page 3 (internal link)". Expect: now on "LINKS TEST - PAGE 3".
 screenshot internal_jumped
@@ -34,6 +35,7 @@ screenshot jump_back
 # --- Small inline citation link "[1]" -> page 4 (sub-cell precision) ---------
 @kitty clickpx 1236 1289
 @wezterm clickpx 1239 1395
+@win clickpx 650 660
 wait 500
 desc Clicked the small "[1]" citation link (~1 cell wide). Expect: now on "LINKS TEST - PAGE 4".
 screenshot citation_jumped
