@@ -1827,16 +1827,29 @@ impl PdfReaderState {
             return None;
         }
 
-        let full_height = self
-            .rendered
-            .get(self.page)
-            .and_then(|r| r.full_cell_size.map(|size| size.height))
-            .unwrap_or(viewport_height);
-        let max_offset = u32::from(full_height.saturating_sub(viewport_height));
+        let geometry_current =
+            self.non_kitty_page_geometry_current(self.page, self.last_render.img_area_width);
+        let max_offset = if geometry_current {
+            let full_height = self
+                .rendered
+                .get(self.page)
+                .and_then(|r| r.full_cell_size.map(|size| size.height))
+                .unwrap_or(viewport_height);
+            u32::from(full_height.saturating_sub(viewport_height))
+        } else {
+            // Fresh page geometry is still rendering after a zoom/resize.
+            // Keep the user's scroll input instead of clamping against the
+            // old scale; `clamp_non_kitty_offsets_to_geometry` applies the
+            // real limit once the new geometry arrives.
+            u32::MAX
+        };
 
         let old_offset = self.non_kitty_scroll_offset;
         let new_offset = match direction {
-            ScrollDirection::Down => (self.non_kitty_scroll_offset + step).min(max_offset),
+            ScrollDirection::Down => self
+                .non_kitty_scroll_offset
+                .saturating_add(step)
+                .min(max_offset),
             ScrollDirection::Up => self.non_kitty_scroll_offset.saturating_sub(step),
             _ => self.non_kitty_scroll_offset,
         };
@@ -1851,7 +1864,7 @@ impl PdfReaderState {
         // Set pending_scroll for scroll optimization (only re-render new tiles)
         let delta = new_offset as i32 - old_offset as i32;
         let abs_delta = delta.unsigned_abs();
-        if abs_delta != 0 && abs_delta < u32::from(viewport_height) {
+        if geometry_current && abs_delta != 0 && abs_delta < u32::from(viewport_height) {
             if let Ok(delta_cells) = i16::try_from(delta) {
                 if self.last_render.img_area_height != 0 {
                     self.pending_scroll = Some(PendingScroll {
@@ -1878,7 +1891,22 @@ impl PdfReaderState {
             return None;
         }
 
-        let max_offset = if self.settings.load().pdf_page_layout_mode == PdfPageLayoutMode::Dual {
+        let dual = self.settings.load().pdf_page_layout_mode == PdfPageLayoutMode::Dual;
+        let geometry_current = if dual {
+            let right_page = self.page.saturating_add(1);
+            let right_exists = right_page < self.rendered.len();
+            self.non_kitty_page_geometry_current(self.page, viewport_width)
+                && (!right_exists
+                    || self.non_kitty_page_geometry_current(right_page, viewport_width))
+        } else {
+            self.non_kitty_page_geometry_current(self.page, viewport_width)
+        };
+        let max_offset = if !geometry_current {
+            // Geometry is stale while a zoom/resize re-render is in flight:
+            // accumulate the pan raw and clamp once fresh geometry lands,
+            // instead of dropping the key or clamping against the old scale.
+            u32::MAX
+        } else if dual {
             let Some(layout) =
                 self.build_non_kitty_dual_layout(viewport_width, self.non_kitty_pan_offset)
             else {
@@ -1904,7 +1932,7 @@ impl PdfReaderState {
 
         let old_offset = self.non_kitty_pan_offset;
         let new_offset = match direction {
-            ScrollDirection::Right => (old_offset + step).min(max_offset),
+            ScrollDirection::Right => old_offset.saturating_add(step).min(max_offset),
             ScrollDirection::Left => old_offset.saturating_sub(step),
             _ => old_offset,
         };
@@ -1917,6 +1945,65 @@ impl PdfReaderState {
         self.pending_scroll = None;
         self.current_viewport_update()
             .map(InputAction::ViewportChanged)
+    }
+
+    /// Clamp non-Kitty scroll/pan offsets once current-scale page geometry is
+    /// available. Navigation input taken while a zoom/resize re-render is in
+    /// flight is applied without clamping against stale geometry; this applies
+    /// the real limits when the fresh geometry arrives so no input is dropped.
+    /// Returns true when an offset changed.
+    pub(crate) fn clamp_non_kitty_offsets_to_geometry(&mut self) -> bool {
+        if self.is_kitty {
+            return false;
+        }
+        let viewport_width = self.last_render.img_area_width;
+        let viewport_height = self.last_render.img_area_height;
+        if viewport_width == 0 || viewport_height == 0 {
+            return false;
+        }
+        if !self.non_kitty_page_geometry_current(self.page, viewport_width) {
+            return false;
+        }
+        let Some(page_size) = self.rendered.get(self.page).and_then(|r| r.full_cell_size) else {
+            return false;
+        };
+        let dual = self.settings.load().pdf_page_layout_mode == PdfPageLayoutMode::Dual;
+        let mut changed = false;
+
+        let max_scroll = u32::from(page_size.height.saturating_sub(viewport_height));
+        if self.non_kitty_scroll_offset > max_scroll {
+            self.non_kitty_scroll_offset = max_scroll;
+            changed = true;
+        }
+
+        let max_pan = if dual {
+            let right_page = self.page.saturating_add(1);
+            let right_exists = right_page < self.rendered.len();
+            if right_exists && !self.non_kitty_page_geometry_current(right_page, viewport_width) {
+                // Wait for the right page's current-scale geometry before
+                // clamping the dual strip pan.
+                None
+            } else {
+                match self.build_non_kitty_dual_layout(viewport_width, self.non_kitty_pan_offset) {
+                    Some(layout) if !right_exists || layout.right_width > 0 => Some(layout.max_pan),
+                    _ => None,
+                }
+            }
+        } else {
+            Some(u32::from(page_size.width.saturating_sub(viewport_width)))
+        };
+        if let Some(max_pan) = max_pan
+            && self.non_kitty_pan_offset > max_pan
+        {
+            self.non_kitty_pan_offset = max_pan;
+            changed = true;
+        }
+
+        if changed {
+            self.last_render.rect = Rect::default();
+            self.last_sent_viewport = None;
+        }
+        changed
     }
 
     // Unified scroll - one line at a time (j/k keys)

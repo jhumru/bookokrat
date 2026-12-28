@@ -8467,6 +8467,9 @@ impl App {
             };
         };
         pdf_reader.zen_mode = self.zen_mode;
+        // Track the current page before the handler runs: page navigation
+        // handlers update `pdf_reader.page` before returning their action.
+        let page_before = pdf_reader.page;
         let response = pdf_reader.handle_event(event);
         if !response.handled {
             self.pdf_reader = Some(pdf_reader);
@@ -8475,17 +8478,22 @@ impl App {
                 action: None,
             };
         }
-
-        // Track current page before action to detect navigation
-        let page_before = pdf_reader.page;
         let is_kitty = pdf_reader.is_kitty;
 
         // For non-Kitty protocols: set viewport waiting flag before applying action
-        // Don't redraw until the converter responds
-        let is_viewport_change = matches!(response.action, Some(InputAction::ViewportChanged(_)));
-        if !is_kitty && is_viewport_change {
+        // Don't redraw until the converter responds. Zoom/scale changes, theme
+        // changes and page jumps also re-request converted frames.
+        let needs_render_wait = matches!(
+            &response.action,
+            Some(InputAction::ViewportChanged(_))
+                | Some(InputAction::RenderScale { .. })
+                | Some(InputAction::ThemeChanged { .. })
+                | Some(InputAction::ToggleInvertImages)
+                | Some(InputAction::JumpingToPage { .. })
+        );
+        if !is_kitty && needs_render_wait {
             self.pdf_waiting_for_viewport = true;
-            log::trace!("Set pdf_waiting_for_viewport=true for scroll event");
+            log::trace!("Set pdf_waiting_for_viewport=true for render/viewport change");
         }
 
         let outcome = if let Some(action) = response.action {

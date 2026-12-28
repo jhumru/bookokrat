@@ -800,6 +800,42 @@ impl PdfReaderState {
         true
     }
 
+    /// True when `page_idx` has render geometry matching the current
+    /// non-Kitty zoom factor and viewport width. While a zoom or resize
+    /// re-render is in flight the previous geometry is stale: navigation
+    /// input must not clamp against it (offsets are clamped once fresh
+    /// geometry arrives).
+    pub(crate) fn non_kitty_page_geometry_current(
+        &self,
+        page_idx: usize,
+        viewport_width: u16,
+    ) -> bool {
+        if self.is_kitty {
+            return true;
+        }
+        let Some(info) = self.rendered.get(page_idx) else {
+            return false;
+        };
+        if info.full_cell_size.is_none() {
+            return false;
+        }
+        let Some(requested_scale) = info.requested_scale else {
+            return false;
+        };
+        if (requested_scale - self.non_kitty_zoom_factor).abs()
+            > crate::pdf::Zoom::SCALE_ROUNDTRIP_EPS
+        {
+            return false;
+        }
+        if viewport_width > 0
+            && let Some(render_width) = info.render_area_width_cells
+            && render_width != viewport_width
+        {
+            return false;
+        }
+        true
+    }
+
     pub(crate) fn intrinsic_page_cell_size_current_scale(
         &self,
         page_idx: usize,

@@ -516,6 +516,9 @@ pub(crate) fn apply_render_responses(
             pdf_reader.restore_kitty_pan_fraction(fraction);
         }
     }
+    if !use_kitty && pdf_reader.clamp_non_kitty_offsets_to_geometry() {
+        updated = true;
+    }
 
     RenderUpdateResult {
         updated,
