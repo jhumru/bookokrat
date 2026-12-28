@@ -16,13 +16,10 @@ use bookokrat::book_manager::BookManager;
 use log::warn;
 
 /// Enough for every signature `BookManager::sniff_format` looks at.
-#[cfg_attr(not(unix), allow(dead_code))]
 const SNIFF_LEN: u64 = 4096;
 /// Copies not opened for this long are deleted.
-#[cfg(unix)]
 const MAX_UNUSED: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// Beyond this total size, the least recently opened copies are deleted.
-#[cfg(unix)]
 const MAX_TOTAL_BYTES: u64 = 1 << 30;
 
 /// True for `-` and for paths that are pipes rather than regular files.
@@ -44,7 +41,6 @@ pub fn describe(arg: &str) -> &str {
 }
 
 /// Copy the stream named by `arg` into the piped documents cache and return the copy's path.
-#[cfg(unix)]
 pub fn materialize(arg: &str) -> Result<PathBuf> {
     use std::io::IsTerminal;
 
@@ -60,11 +56,6 @@ pub fn materialize(arg: &str) -> Result<PathBuf> {
     let path = copy_to_dir(reader, &dir)?;
     evict_copies(&dir, &path, SystemTime::now(), MAX_UNUSED, MAX_TOTAL_BYTES);
     Ok(path)
-}
-
-#[cfg(not(unix))]
-pub fn materialize(_arg: &str) -> Result<PathBuf> {
-    bail!("reading documents from stdin or pipes is not supported on this platform")
 }
 
 struct HashingWriter<W> {
@@ -85,7 +76,6 @@ impl<W: Write> Write for HashingWriter<W> {
 }
 
 /// Write `reader` to `dir/stdin-<hash>.<ext>`, reusing an identical earlier copy.
-#[cfg_attr(not(unix), allow(dead_code))]
 fn copy_to_dir(mut reader: impl Read, dir: &Path) -> Result<PathBuf> {
     let mut head = Vec::new();
     reader.by_ref().take(SNIFF_LEN).read_to_end(&mut head)?;
@@ -124,7 +114,6 @@ fn copy_to_dir(mut reader: impl Read, dir: &Path) -> Result<PathBuf> {
 
 /// Record the open in the access time. The modified time has to keep meaning
 /// "content written": the EPUB image cache is invalidated by a newer one.
-#[cfg_attr(not(unix), allow(dead_code))]
 fn mark_used(path: &Path) -> io::Result<()> {
     File::options()
         .write(true)
@@ -135,7 +124,6 @@ fn mark_used(path: &Path) -> io::Result<()> {
 /// Delete copies (and leftover partial ones) not used within `max_unused`, then
 /// the least recently used until the rest fit in `max_total` bytes. `keep`, the
 /// copy being opened, is never deleted.
-#[cfg_attr(not(unix), allow(dead_code))]
 fn evict_copies(dir: &Path, keep: &Path, now: SystemTime, max_unused: Duration, max_total: u64) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -168,10 +156,11 @@ fn evict_copies(dir: &Path, keep: &Path, now: SystemTime, max_unused: Duration, 
     }
 }
 
-/// Point fd 0 back at the terminal when it is a pipe or a file.
+/// Point stdin (and stdout, when redirected) back at the terminal when they
+/// are a pipe or a file.
 ///
 /// Key input and terminal query replies (graphics probes, the PDF event
-/// loop) are read straight from fd 0, not just through crossterm.
+/// loop) are read from the console, not just through crossterm.
 #[cfg(unix)]
 pub fn reattach_stdin_to_tty() -> Result<()> {
     use std::io::IsTerminal;
@@ -189,6 +178,55 @@ pub fn reattach_stdin_to_tty() -> Result<()> {
         .with_context(|| format!("stdin is not a terminal and {path:?} cannot be opened"))?;
     rustix::stdio::dup2_stdin(&tty)
         .with_context(|| format!("failed to attach {path:?} to stdin"))?;
+    Ok(())
+}
+
+/// Open CONIN$/CONOUT$ and re-point the process standard handles at them when
+/// stdin/stdout were redirected (e.g. `bookokrat - < book.epub` or
+/// `type book.pdf | bookokrat -`).
+#[cfg(windows)]
+pub fn reattach_stdin_to_tty() -> Result<()> {
+    use std::io::IsTerminal;
+    use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows::Win32::System::Console::{
+        STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+    };
+    use windows::core::PCWSTR;
+
+    fn open_console(device: &str) -> Result<HANDLE> {
+        let wide: Vec<u16> = device.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = unsafe {
+            CreateFileW(
+                PCWSTR(wide.as_ptr()),
+                (GENERIC_READ | GENERIC_WRITE).0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                HANDLE::default(),
+            )
+        }
+        .with_context(|| format!("stdin is not a terminal and {device} cannot be opened"))?;
+        Ok(handle)
+    }
+
+    if !io::stdin().is_terminal() {
+        let conin = open_console("CONIN$")?;
+        unsafe { SetStdHandle(STD_INPUT_HANDLE, conin) }
+            .context("failed to attach CONIN$ to stdin")?;
+    }
+    if !io::stdout().is_terminal() {
+        let conout = open_console("CONOUT$")?;
+        unsafe {
+            SetStdHandle(STD_OUTPUT_HANDLE, conout)
+                .context("failed to attach CONOUT$ to stdout")?;
+            SetStdHandle(STD_ERROR_HANDLE, conout)
+                .context("failed to attach CONOUT$ to stderr")?;
+        }
+    }
     Ok(())
 }
 

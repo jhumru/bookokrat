@@ -315,7 +315,6 @@ fn main() -> Result<()> {
     }
 
     // Must come before the migration prompt and terminal probes, which read stdin.
-    #[cfg(unix)]
     if let Err(e) = piped_input::reattach_stdin_to_tty() {
         eprintln!("Error: {e:#}");
         std::process::exit(1);
